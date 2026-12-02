@@ -45,5 +45,20 @@ def test_schema_missing_column(valid_df):
     with pytest.raises(SchemaValidationError, match="OrderMatch=False"):
         validate_schema(valid_df[cols])
 
-feat: add IntegrityValidationError tests for duplicates, wrong year, and empty data
-def test_schema_wrong_column_order(valid_df):
+#IntegrityValidationError
+def test_integrity_duplicate_key(valid_df):
+    dup_df = pd.concat([valid_df, valid_df.iloc[[0]]], ignore_index=True)
+    with pytest.raises(IntegrityValidationError, match="Found 1 duplicate records"):
+        validate_primary_keys(dup_df, 2024)
+
+
+def test_integrity_wrong_year(valid_df):
+    with pytest.raises(IntegrityValidationError, match=re.escape("Expected survey_year=[2019], found [2024]")):
+        validate_primary_keys(valid_df, 2019)
+
+
+def test_integrity_empty_dataframe(valid_df):
+    with pytest.raises(IntegrityValidationError, match="Dataset is empty"):
+        validate_schema(valid_df.iloc[0:0])
+
+

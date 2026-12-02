@@ -107,3 +107,20 @@ coverage_matrix = pd.concat(
 coverage_matrix.columns = [f"status_{c}" if isinstance(c, (int, np.integer)) else c
                            for c in coverage_matrix.columns]
 save_table(coverage_matrix, "coverage_matrix.csv")
+
+valid = flemms.dropna(subset=["rate"])
+non_all_geos = sorted(valid.loc[valid["age_group"] != "All", "geography_code"].unique())
+r08_2013 = flemms[(flemms["geography_code"] == "R08") & (flemms["year"] == 2013)]
+
+print(non_all_geos)
+print(r08_2013)
+
+print("""
+NOTES
+- Age-group detail (age_group != "All") exists only for PH in this file
+  (147/144/75/75 rows in 2008/2013/2019/2024). The workbook does not state
+  why; regional rows are all age_group == "All".
+- R08 (Eastern Visayas) has no 2013 rows: PSA excluded Region VIII from the
+  2013 PUF because of Typhoon Yolanda (see README and unmatched_summary).
+  The empty R08/2013 frame is expected, not a pipeline bug.
+""")

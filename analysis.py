@@ -515,3 +515,119 @@ wave_basic, summary_basic = analyze_bottom5_persistence(flemms, indicator="BASIC
 print("\n=== Q3.3: BASIC_RW Bottom-5 Persistence (Secondary Context) ===")
 print(summary_basic[summary_basic["bottom5_waves"] > 0].to_string(index=False))
 
+# 4. Inter-Wave Rank Stability & Regional Rank Spread (Descriptive Only)
+def compute_descriptive_spearman(piv_rank: pd.DataFrame) -> pd.DataFrame:
+    pairs = [(2008, 2013), (2013, 2019), (2019, 2024), (2008, 2024)]
+    rows = []
+
+    for y1, y2 in pairs:
+        valid = piv_rank[[y1, y2]].dropna()
+        n_overlap = len(valid)
+        rho = valid[y1].corr(valid[y2], method="spearman") if n_overlap >= 3 else np.nan
+        note = (
+            "n = 0 (2013 regional data unavailable)"
+            if n_overlap == 0
+            else f"n = {n_overlap} overlapping regions (descriptive rho only; no significance test)"
+        )
+        rows.append(
+            {
+                "pair": f"{y1} vs. {y2}",
+                "n_regions_overlap": n_overlap,
+                "spearman_rho": rho,
+                "note": note,
+            }
+        )
+
+    return pd.DataFrame(rows)
+
+
+def analyze_rank_stability(
+    flemms: pd.DataFrame, indicator: str = "FUNC_RWCC"
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    years = [2008, 2013, 2019, 2024]
+
+    sub = flemms[
+        (flemms["year"].isin(years))
+        & (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["sex"] == "Both")
+        & (flemms["indicator"] == indicator)
+    ].copy()
+
+    geo_names = (
+        sub[["geography_code", "geography_name"]]
+        .dropna()
+        .drop_duplicates(subset=["geography_code"])
+    )
+
+    piv_rate = sub.pivot(index="geography_code", columns="year", values="rate").reindex(
+        index=geo_names["geography_code"], columns=years
+    )
+    piv_rank = piv_rate.rank(ascending=False, method="min")
+
+    corr_df = compute_descriptive_spearman(piv_rank)
+
+    rank_summary = piv_rank.astype("Int64").copy()
+    rank_summary["best_rank"] = piv_rank.min(axis=1).astype("Int64")
+    rank_summary["worst_rank"] = piv_rank.max(axis=1).astype("Int64")
+    rank_summary["rank_range"] = (rank_summary["worst_rank"] - rank_summary["best_rank"]).astype("Int64")
+    rank_summary["waves_ranked"] = piv_rank.notna().sum(axis=1)
+
+    rank_summary = (
+        geo_names.merge(rank_summary.reset_index(), on="geography_code", how="right")
+        .sort_values(by=["rank_range", "best_rank", "geography_code"], ascending=[False, True, True])
+        .reset_index(drop=True)
+    )
+
+    return corr_df, rank_summary
+
+
+corr_func, range_func = analyze_rank_stability(flemms, indicator="FUNC_RWCC")
+print("\n=== Q3.4: FUNC_RWCC Descriptive Pairwise Spearman Correlations ===")
+print(
+    "Note: 2008 vs. 2013 and 2013 vs. 2019 have n = 0 overlapping regions because "
+    "2013 FUNC_RWCC is unavailable regionally."
+)
+print(
+    "Note: No statistical significance tests (p-values or confidence intervals) are reported "
+    "because replicate weights and design standard errors are not present in the aggregated tables."
+)
+print(corr_func.to_string(index=False))
+
+# OUTPUT: q3_spearman_stability.csv  (owner: Rhianne Adreana Granados)
+save_table(corr_func, "q3_spearman_stability.csv")
+print("\n=== Q3.4: FUNC_RWCC Regional Rank Range ===")
+print(range_func.to_string(index=False))
+
+# OUTPUT: q3_rank_by_year.csv  (owner: Rhianne Adreana Granados)
+# Wide, one row per region: rates, ranks, rank changes, rank range, is_bottom_5 flags (FUNC_RWCC).
+_rates = rate_wide.copy()
+_rates.columns = [f"rate_{y}" for y in _rates.columns]
+_ranks = rank_wide.copy()
+_ranks.columns = [f"rank_{y}" for y in _ranks.columns]
+_chg = rank_changes.set_index("geography_code")[
+    [c for c in rank_changes.columns if str(c).startswith("change_")]
+]
+_rng = range_func.set_index("geography_code")[["best_rank", "worst_rank", "rank_range", "waves_ranked"]]
+_b5 = (
+    wave_func.assign(is_bottom_5=wave_func["is_bottom5"].where(wave_func["rate"].notna()))
+    .pivot(index="geography_code", columns="year", values="is_bottom_5")
+    .reindex(columns=YEARS)
+    .astype("boolean")
+)
+_b5.columns = [f"is_bottom_5_{y}" for y in _b5.columns]
+q3_rank_by_year = (
+    _rates.join(_ranks).reset_index().set_index("geography_code")
+    .join(_chg).join(_rng).join(_b5)
+    .reset_index()
+    .sort_values("rank_2024")
+)
+q3_rank_by_year.insert(2, "indicator_tag",
+                       "FUNC_RWCC (INDICATIVE: 2024 PSA comprehension-assessment revision)")
+save_table(q3_rank_by_year, "q3_rank_by_year.csv")
+
+corr_basic, range_basic = analyze_rank_stability(flemms, indicator="BASIC_RW")
+print("\n=== Q3.4: BASIC_RW Descriptive Pairwise Spearman Correlations (Secondary Context) ===")
+print(corr_basic.to_string(index=False))
+

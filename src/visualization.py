@@ -340,3 +340,81 @@ def plot_heatmap(df: pd.DataFrame, out_path=None):
         "R08 2013 excluded (Typhoon Yolanda). Regions sorted by 2024 rate.",
     ], categorical=True)
 
+def plot_national_trend(df: pd.DataFrame, out_path=None,
+                        indicators=("FUNC_RWCC", "BASIC_RW"), sexes=("Both", "Male", "Female")):
+    """Fig 6 (Q2/Q3): National FUNC_RWCC & BASIC_RW trend (by sex if available)."""
+    _validate(df, ["indicator", "year", "rate"], "national_series_2008_2024")
+    _check_bounds(df["rate"], 0, 100, "national rate")
+    set_style()
+
+    plot_df = df.copy()
+    has_sex = "sex" in plot_df.columns
+    if not has_sex:
+        plot_df["sex"], sexes = "Both", ("Both",)
+    if plot_df.duplicated(["indicator", "sex", "year"]).any():
+        raise ValueError("national_series_2008_2024: duplicate (indicator, sex, year) rows.")
+
+    fig, axes = plt.subplots(1, len(indicators), figsize=(11, 5.2))
+    for ax, ind in zip(np.atleast_1d(axes), indicators):
+        sub = plot_df[plot_df["indicator"] == ind]
+        if sub.empty:
+            raise ValueError(f"national_series: no rows for '{ind}'.")
+        breaks = {BREAK_SEG} if ind == "FUNC_RWCC" else set()
+        if "age_base" in sub.columns:
+            ab = sub.drop_duplicates("year").set_index("year")["age_base"].to_dict()
+            breaks |= {(a, b) for a, b in zip(YEARS[:-1], YEARS[1:])
+                       if pd.notna(ab.get(a)) and pd.notna(ab.get(b)) and ab[a] != ab[b]}
+        for sex in sexes:
+            s = sub[sub["sex"] == sex].set_index("year")["rate"].reindex(YEARS)
+            if not s.isna().all():
+                _draw_series(ax, YEARS, s.to_numpy(float), SEX_COLORS[sex], lw=2.4, ms=6, breaks=breaks, zorder=3)
+                if not np.isnan(s.iloc[-1]):
+                    ax.text(2024.4, s.iloc[-1], sex, color=SEX_COLORS[sex], fontsize=9, fontweight="bold", va="center")
+        if ind == "FUNC_RWCC":
+            _break_marker(ax)
+        ax.set(xlim=(2006.5, 2027.5), xticks=YEARS, xlabel="FLEMMS survey year", ylabel="Rate (%)")
+        ax.set_title(ind, pad=30 if ind == "FUNC_RWCC" else 6)
+        ax.grid(axis="x", alpha=0)
+
+    fig.suptitle(f"National literacy trend {'by sex' if has_sex else '(Both Sexes)'}, 2008-2024",
+                 fontsize=14, fontweight="bold", x=0.01, ha="left")
+    return _finish(fig, out_path, [
+        BREAK_NOTE, "BASIC_RW: dashed segments = age base changes (6+, 10+, 5+); compare slopes, not heights.",
+    ], top=0.96)
+
+
+def plot_small_multiples(df: pd.DataFrame, out_path=None, n_rows=3, n_cols=6):
+    """Fig 7 (Q3): 3x6 grid of regional FUNC_RWCC trajectories (2008-2024)."""
+    geo = _validate(df, _wide("rate"), "q3_rank_by_year", need_geo=True)
+    if len(df) > n_rows * n_cols:
+        raise ValueError(f"{len(df)} regions do not fit a {n_rows}x{n_cols} grid.")
+    set_style()
+
+    data = df.sort_values("rate_2024", ascending=False, na_position="last")
+    allv = data[_wide("rate")].to_numpy(float)
+    _check_bounds(allv.ravel(), 0, 100, "small-multiple rates")
+    lo, hi = np.nanmin(allv) - 3, np.nanmax(allv) + 3
+
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(14, 7.5), sharex=True, sharey=True)
+    flat = axes.ravel()
+    for ax, (_, r) in zip(flat, data.iterrows()):
+        code, vals = r[geo], r[_wide("rate")].to_numpy(float)
+        c = HIGHLIGHT.get(code, REGION_DEFAULT)
+        _draw_series(ax, YEARS, vals, c, lw=2, ms=4, zorder=3)
+        ax.axvline(BREAK_X, color="#b08aa0", ls=(0, (2, 3)), lw=0.8, zorder=0)
+        if np.isnan(vals[1]):
+            ax.text(2013, lo + 1.5, "excl." if code == "R08" else "n/a", ha="center", fontsize=7, color=MUTED, style="italic")
+        ax.set_title(code, fontsize=10, color=c if code in HIGHLIGHT else INK)
+        ax.set_xticks(YEARS, [f"'{str(y)[2:]}" for y in YEARS], fontsize=7)
+        ax.tick_params(axis="y", labelsize=7)
+        ax.grid(axis="x", alpha=0)
+    for ax in flat[len(data):]:
+        ax.set_visible(False)
+
+    axes[n_rows // 2, 0].set(ylim=(lo, hi), ylabel="FUNC_RWCC rate (%)")
+    fig.suptitle("Functional literacy rate by region, 2008-2024", fontsize=14, fontweight="bold", x=0.01, ha="left")
+    return _finish(fig, out_path, [
+        BREAK_NOTE, R08_NOTE + " Panels sorted by 2024 rate; shared axes; highlighted as in Fig 4.",
+    ], top=0.95)
+
+

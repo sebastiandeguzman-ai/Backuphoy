@@ -447,4 +447,127 @@ def run_test_suite() -> None:
     test_invalid_multi_year_slice()
     logger.info("All %d test cases passed.", len(TEST_CASE_TABLE))
 
+# ------------------------------------------------------------------------------
+# 3
+def rank_python_loop(values: list[float]) -> list[int]:
+    n = len(values)
+    indexed = sorted(enumerate(values), key=lambda item: item[1], reverse=True)
+    ranks = [0] * n
+    for pos, (orig_idx, val) in enumerate(indexed):
+        if pos > 0 and val == indexed[pos - 1][1]:
+            ranks[orig_idx] = ranks[indexed[pos - 1][0]]
+        else:
+            ranks[orig_idx] = pos + 1
+    return ranks
 
+
+def rank_numpy_argsort(arr: np.ndarray) -> np.ndarray:
+    neg = -arr
+    order = np.argsort(neg, kind="mergesort")
+    sorted_neg = neg[order]
+    # First index where each value appears in sorted order gives 0-based min rank
+    first_pos = np.searchsorted(sorted_neg, sorted_neg, side="left")
+    ranks = np.empty_like(order, dtype=np.int64)
+    ranks[order] = first_pos + 1
+    return ranks
+
+
+def benchmark_ranking_efficiency(
+    flemms: pd.DataFrame, n_repeats: int = 5000
+) -> pd.DataFrame:
+    logger.info("Running Efficiency Benchmark: Python loop vs. vectorized np.argsort...")
+
+    # 1. Actual 2024 18-region FUNC_RWCC vector
+    rates_2024 = (
+        flemms[
+            (flemms["year"] == 2024)
+            & (flemms["geography_code"] != "PH")
+            & (flemms["area"] == "All")
+            & (flemms["age_group"] == "All")
+            & (flemms["sex"] == "Both")
+            & (flemms["indicator"] == "FUNC_RWCC")
+        ]["rate"]
+        .dropna()
+        .to_numpy(dtype=np.float64)
+    )
+
+    # 2. Scaled synthetic array (N = 10,000 with ties) to illustrate asymptotic scaling
+    rng = np.random.default_rng(seed=42)
+    rates_scaled = np.round(rng.uniform(50.0, 95.0, size=10_000), 2)
+
+    results = []
+    for label, arr in [
+        ("2024 Regional Slice (N=18)", rates_2024),
+        ("Scaled Benchmark (N=10,000)", rates_scaled),
+    ]:
+        py_list = arr.tolist()
+        # The pure-Python version is slow at N=10,000, so scale the repeat count down with size.
+        reps = n_repeats if len(arr) <= 100 else max(1, n_repeats // 250)
+
+        # Verify exact output equivalence against pandas reference (including ties)
+        expected_ranks = (
+            pd.Series(arr).rank(ascending=False, method="min").to_numpy(dtype=np.int64)
+        )
+        loop_out = np.asarray(rank_python_loop(py_list), dtype=np.int64)
+        vec_out = rank_numpy_argsort(arr)
+
+        if not (np.array_equal(loop_out, expected_ranks) and np.array_equal(vec_out, expected_ranks)):
+            raise DataIntegrityError(f"Ranking output mismatch during efficiency check on {label}.")
+
+        # Time pure-Python loop
+        t0 = time.perf_counter()
+        for _ in range(reps):
+            rank_python_loop(py_list)
+        t_loop_sec = time.perf_counter() - t0
+
+        # Time vectorized np.argsort
+        t0 = time.perf_counter()
+        for _ in range(reps):
+            rank_numpy_argsort(arr)
+        t_vec_sec = time.perf_counter() - t0
+
+        speedup = t_loop_sec / t_vec_sec if t_vec_sec > 0 else np.nan
+        results.append(
+            {
+                "dataset": label,
+                "n_elements": len(arr),
+                "repeats": reps,
+                "python_loop_total_ms": round(t_loop_sec * 1000, 3),
+                "np_argsort_total_ms": round(t_vec_sec * 1000, 3),
+                "speedup_x": round(speedup, 2),
+            }
+        )
+
+    bench_df = pd.DataFrame(results)
+    logger.info("Efficiency benchmark results:\n%s", bench_df.to_string(index=False))
+    small, large = bench_df.iloc[0], bench_df.iloc[1]
+    logger.info(
+        "Interpretation: Both implementations produce identical competition ranks. "
+        "At N=%d the vectorized np.argsort version is %s (speedup %.2fx; both well under a "
+        "millisecond per call), so optimization is not warranted for single-wave reporting. "
+        "At N=%d it is %.2fx faster than the pure-Python (sorted()-based, not naive) loop.",
+        small["n_elements"], "slower" if small["speedup_x"] < 1 else "faster", small["speedup_x"],
+        large["n_elements"], large["speedup_x"],
+    )
+    return bench_df
+
+
+# ------------------------------------------------------------------------------
+# Main Entrypoint
+# ------------------------------------------------------------------------------
+def run_all_checks() -> None:
+    try:
+        log_test_case_table()
+        run_test_suite()
+        flemms, region_crosswalk = load_integrated_data()
+        assert_region_and_year_counts(flemms, region_crosswalk)
+        verify_sex_gap_and_rate_identities(flemms)
+        benchmark_ranking_efficiency(flemms, n_repeats=5000)
+    except Exception:
+        logger.exception("Validation run failed.")
+        raise
+    logger.info("All validation checks, unit tests, and efficiency benchmarks completed.")
+
+
+if __name__ == "__main__":
+    run_all_checks()

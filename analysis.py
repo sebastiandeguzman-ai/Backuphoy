@@ -395,3 +395,44 @@ print(rank_wide.to_string())
 print("\n=== Q3.1: BASIC_RW Rate Wide (Secondary Context) ===")
 print(basic_wide.to_string())
 
+# 2. Consecutive & Overall Regional Rank Shifts (2008–2024)
+def compute_rank_changes(rank_wide: pd.DataFrame) -> pd.DataFrame:
+    rank_changes = rank_wide.reset_index().copy()
+    rank_changes.columns.name = None
+
+    rank_changes["change_2008_2013"] = rank_changes[2008] - rank_changes[2013]
+    rank_changes["change_2013_2019"] = rank_changes[2013] - rank_changes[2019]
+    rank_changes["change_2019_2024"] = rank_changes[2019] - rank_changes[2024]
+    rank_changes["change_2008_2024"] = rank_changes[2008] - rank_changes[2024]
+    rank_changes["change_2008_2019"] = rank_changes[2008] - rank_changes[2019]
+
+    nir_2024_rank = rank_changes.loc[rank_changes["geography_code"] == "NIR", 2024].iloc[0]
+    rank_changes["nir_2024_entry_note"] = np.where(
+        rank_changes["geography_code"] == "NIR",
+        f"New in 2024 ranking (rank #{int(nir_2024_rank)}; not ranked in 2008/2013/2019)",
+        np.where(
+            rank_changes[2024] > nir_2024_rank,
+            f"Affected by NIR entering at #{int(nir_2024_rank)} in 2024 (shifted down 1 place without real change)",
+            f"Ranked above NIR (#{int(nir_2024_rank)}) in 2024; rank not displaced by NIR entry",
+        ),
+    )
+
+    rank_changes["pair_2013_status"] = (
+        "2013 FUNC_RWCC unavailable regionally (<NA> for 2008->2013 and 2013->2019)"
+    )
+
+    return rank_changes
+
+
+rank_changes = compute_rank_changes(rank_wide)
+nir_rank_val = int(rank_changes.loc[rank_changes["geography_code"] == "NIR", 2024].iloc[0])
+print("\n=== Q3.2: Regional Rank Changes (FUNC_RWCC, INDICATIVE) ===")
+print("Note: Regional FUNC_RWCC is NaN in 2013, so 2008->2013 and 2013->2019 pairs evaluate to <NA>.")
+print("Sign convention: change = earlier rank - later rank (positive = moved toward rank 1; negative = moved down). "
+      "2008->2019 is the adjacent pair actually available for FUNC_RWCC because 2013 regional data is absent.")
+print(
+    f"Caveat: 2019->2024 (and 2008->2024) rank changes are affected by NIR entering the 2024 ranking "
+    f"(18 regions in 2024 vs. 17 in 2008/2019). Regions ranked below NIR in 2024 (rank > #{nir_rank_val}) "
+    "shift down one place purely due to NIR's addition without any real change."
+)
+print(rank_changes.to_string(index=False))

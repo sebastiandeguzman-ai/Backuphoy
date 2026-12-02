@@ -327,3 +327,71 @@ save_table(gap.rename(columns={y: f"gap_{y}" for y in years}), "q2_region_sex_ga
 print("NIR row (only 2024 exists):")
 print(gap[gap["geography_code"] == "NIR"].to_string(index=False))
 
+# Q3
+# 1. Regional Rates & Descending Rankings by Survey Year
+def compute_regional_longitudinal_ranks(
+    flemms: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    years = [2008, 2013, 2019, 2024]
+
+    q3_filter = flemms[
+        (flemms["year"].isin(years))
+        & (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["sex"] == "Both")
+        & (flemms["indicator"].isin(["FUNC_RWCC", "BASIC_RW"]))
+    ].copy()
+
+    geo_names = (
+        q3_filter[["geography_code", "geography_name"]]
+        .dropna()
+        .drop_duplicates(subset=["geography_code"])
+    )
+
+    q3_long = q3_filter.pivot(
+        index=["geography_code", "year"],
+        columns="indicator",
+        values="rate",
+    )
+
+    full_idx = pd.MultiIndex.from_product(
+        [geo_names["geography_code"], years],
+        names=["geography_code", "year"],
+    )
+    q3_long = q3_long.reindex(full_idx).reset_index()
+    q3_long = geo_names.merge(q3_long, on="geography_code", how="right")
+
+    q3_long["rank_FUNC_RWCC"] = (
+        q3_long.groupby("year")["FUNC_RWCC"]
+        .rank(ascending=False, method="min")
+        .astype("Int64")
+    )
+
+    q3_long["comparability_tag"] = np.where(
+        q3_long["year"] == 2024,
+        "INDICATIVE (2024 PSA comprehension-assessment revision)",
+        "Pre-2024 baseline (INDICATIVE longitudinal series)",
+    )
+
+    rate_wide = q3_long.pivot(index=["geography_code", "geography_name"], columns="year", values="FUNC_RWCC")
+    rank_wide = q3_long.pivot(index=["geography_code", "geography_name"], columns="year", values="rank_FUNC_RWCC")
+    basic_wide = q3_long.pivot(index=["geography_code", "geography_name"], columns="year", values="BASIC_RW")
+
+    return q3_long, rate_wide, rank_wide, basic_wide
+
+
+q3_long, rate_wide, rank_wide, basic_wide = compute_regional_longitudinal_ranks(flemms)
+print("=== Q3.1: FUNC_RWCC Longitudinal Series (with INDICATIVE Tag) ===")
+print(
+    q3_long[
+        ["geography_code", "geography_name", "year", "FUNC_RWCC", "rank_FUNC_RWCC", "BASIC_RW", "comparability_tag"]
+    ].to_string(index=False)
+)
+print("\n=== Q3.1: FUNC_RWCC Rate Wide (INDICATIVE across 2024 PSA comprehension revision) ===")
+print(rate_wide.to_string())
+print("\n=== Q3.1: FUNC_RWCC Descending Rank Wide (method='min', 1 = highest; INDICATIVE) ===")
+print(rank_wide.to_string())
+print("\n=== Q3.1: BASIC_RW Rate Wide (Secondary Context) ===")
+print(basic_wide.to_string())
+

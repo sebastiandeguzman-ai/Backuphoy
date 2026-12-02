@@ -222,4 +222,47 @@ def plot_age_sex_2024(q2_nat_df: pd.DataFrame, out_path=None,
         f"Age brackets in source table ({'; '.join(ranges)}). Age-disaggregated data is national (PH) only.",
     ], top=0.92)
 
+def plot_regional_sex_gap_2024(q2_gap_df: pd.DataFrame, out_path=None):
+    """Fig 3 (Q2): 2024 regional Male - Female FUNC_RWCC gap, sorted by |gap|."""
+    geo = _validate(q2_gap_df, ["gap_2024"], "q2_region_sex_gap_by_year", need_geo=True)
+    _check_bounds(q2_gap_df["gap_2024"], -100, 100, "gap_2024")
+    ph_s = q2_gap_df[q2_gap_df[geo] == "PH"]["gap_2024"].dropna()
+    ph = float(ph_s.iloc[0]) if not ph_s.empty else None
+    reg = q2_gap_df[q2_gap_df[geo] != "PH"].dropna(subset=["gap_2024"]).copy()
+    if reg.empty:
+        raise ValueError("q2_region_sex_gap_by_year: no regional gap_2024 rows.")
+    reg = reg.assign(_abs=reg["gap_2024"].abs()).sort_values(["_abs", geo], ascending=[True, False]).reset_index(drop=True)
+
+    set_style()
+    fig, ax = plt.subplots(figsize=(10.5, 7.6))
+    codes, gaps, y = reg[geo].astype(str).tolist(), reg["gap_2024"].to_numpy(float), np.arange(len(reg))
+    ax.barh(y, gaps, height=0.72, color=[SEX_COLORS["Male" if g >= 0 else "Female"] for g in gaps], zorder=3)
+    ax.axvline(0, color=INK, lw=1.1, zorder=4)
+    if ph is not None:
+        _ref_line(ax, ph, f"National (PH): {ph:+.1f} pp", MUTED, zorder=2)
+
+    span, wid = max(float(np.max(np.abs(gaps))), abs(ph or 0.0), 1.0), len(reg) - 1
+    for i, g in enumerate(gaps):
+        ax.text(g + (span * 0.025 if g >= 0 else -span * 0.025), i, f"{g:+.1f} pp",
+                va="center", ha="left" if g >= 0 else "right", fontsize=8.5,
+                fontweight="bold" if i == wid else "normal", color=INK, zorder=5, bbox=BBOX)
+
+    ax.set_yticks(y, codes)
+    ax.get_yticklabels()[wid].set_fontweight("bold")
+    pad = max(1.5, 0.24 * span)
+    ax.set(xlim=(min(float(gaps.min()), ph or 0.0, 0.0) - pad, max(float(gaps.max()), ph or 0.0, 0.0) + pad),
+           xlabel="Male - Female FUNC_RWCC gap (percentage points)", ylabel="Region (sorted widest to narrowest |gap|)")
+    ax.grid(axis="y", alpha=0)
+    ax.set_title("2024 Regional Functional Literacy Sex Gap (Male - Female)", pad=24)
+
+    handles = [Patch(facecolor=SEX_COLORS["Female"], label="Female higher (negative gap)"),
+               Patch(facecolor=SEX_COLORS["Male"], label="Male higher (positive gap)")]
+    if ph is not None:
+        handles.append(Line2D([0], [0], color=MUTED, lw=1.3, ls=(0, (4, 3)), label="National gap (PH)"))
+    ax.legend(handles=handles, loc="lower left", fontsize=8.5)
+    return _finish(fig, out_path, [
+        f"Gap = Male minus Female rate (pp); bars anchor at 0. Widest gap: {codes[wid]} ({gaps[wid]:+.2f} pp).",
+        "Negative values indicate higher Female functional literacy. Regions sorted by abs(Male - Female).",
+    ])
+
 

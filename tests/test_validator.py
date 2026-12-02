@@ -84,3 +84,19 @@ def test_domain_strict_literacy_2013(valid_df):
     df_2013 = _make_valid_sample_df(2013)
     with pytest.raises(DomainValidationError, match="Strict literacy validation failed"):
         validate_literacy_consistency(df_2013, strict=True)
+
+# NIRHarmonizationError
+def test_nir_province_not_flagged(valid_df):
+    valid_df.loc[0, ["reg_harmonized", "is_nir"]] = [6, 0]
+    with pytest.raises(NIRHarmonizationError, match=re.escape("Mismatch (1 rows) between prov_code and is_nir flag")):
+        validate_nir_harmonization(valid_df)
+
+
+def test_nir_missing_province_name(valid_df):
+    valid_df.loc[0, "nir_prov_name"] = np.nan
+    with pytest.raises(NIRHarmonizationError, match="Missing nir_prov_name"):
+        validate_nir_harmonization(valid_df)
+
+
+def test_nir_no_nir_rows_gives_empty_result(valid_df):
+    assert validate_nir_harmonization(valid_df.iloc[[2]]) == {}

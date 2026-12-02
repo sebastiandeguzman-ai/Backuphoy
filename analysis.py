@@ -163,6 +163,7 @@ if "age_base" in nat_long.columns:
 # OUTPUT: national_series_2008_2024.csv  (owner: Venice Anne Cartera)
 save_table(nat_long.reset_index(), "national_series_2008_2024.csv")
 
+#Q1
 q1_filter = flemms[
     (flemms["year"] == 2024) &
     (flemms["geography_code"] != "PH") &
@@ -239,4 +240,90 @@ nir_years = [int(y) for y in sorted(flemms.loc[flemms["geography_code"] == "NIR"
 print("Tie rule: standard competition ranking (method='min').")
 print(f"NIR note: NIR appears in the dataset only for year(s) {nir_years}. "
       "It is used as provided in the data and was not reconstructed for 2008, 2013 or 2019.")
+
+# Q2
+
+q2_nat = flemms[
+    (flemms["year"] == 2024) &
+    (flemms["geography_code"] == "PH") &
+    (flemms["area"] == "All") &
+    (flemms["age_group"] != "All") &
+    (flemms["sex"].isin(["Male", "Female"])) &
+    (flemms["indicator"].isin(["FUNC_RWCC", "BASIC_RW_10_64", "BASIC_RW"]))
+]
+
+q2_nat = q2_nat.pivot_table(index=["indicator", "age_group"], columns="sex", values="rate").reset_index()
+q2_nat["sex_gap"] = q2_nat["Male"] - q2_nat["Female"]
+
+# sort age groups numerically by starting age (5-9 comes before 10-14)
+q2_nat["age_start"] = q2_nat["age_group"].str.extract(r"(\d+)")[0].astype(int)
+q2_nat = q2_nat.sort_values(["indicator", "age_start"]).drop(columns="age_start")
+print(q2_nat[["indicator", "age_group", "Male", "Female", "sex_gap"]].to_string(index=False))
+
+# OUTPUT: q2_sex_age_national_2024.csv  (owner: Darylle Balbin)
+save_table(q2_nat[["indicator", "age_group", "Male", "Female", "sex_gap"]],
+           "q2_sex_age_national_2024.csv")
+
+top_age = q2_nat.groupby("indicator")["age_group"].last()
+print("Oldest age group per indicator:")
+print(top_age.to_string())
+print("Note: FUNC_RWCC and BASIC_RW_10_64 use 60-64 as the top bracket; BASIC_RW uses 60+.")
+
+# Q2 Regional Male - Female gap in 2024 (ranked by gap)
+
+q2_reg = flemms[
+    (flemms["year"] == 2024) &
+    (flemms["geography_code"] != "PH") &
+    (flemms["area"] == "All") &
+    (flemms["age_group"] == "All") &
+    (flemms["indicator"] == "FUNC_RWCC") &
+    (flemms["sex"].isin(["Male", "Female"]))
+]
+
+q2_reg = q2_reg.pivot(index="geography_code", columns="sex", values="rate")
+q2_reg["sex_gap"] = q2_reg["Male"] - q2_reg["Female"]
+q2_reg["abs_gap"] = q2_reg["sex_gap"].abs()
+q2_reg["rank"] = q2_reg["abs_gap"].rank(ascending=False, method="min")
+q2_reg = q2_reg.sort_values("abs_gap", ascending=False).reset_index()
+print(q2_reg[["rank", "geography_code", "Male", "Female", "sex_gap", "abs_gap"]].to_string(index=False))
+
+widest = q2_reg.iloc[0]
+print(f"Widest regional gap: {widest['geography_code']} ({widest['sex_gap']:.2f} pp, Male - Female)")
+
+# Q2 Historical Male - Female gap (2008, 2013, 2019, 2024) and net changes
+
+years = [2008, 2013, 2019, 2024]
+
+q2_hist = flemms[
+    (flemms["year"].isin(years)) &
+    (flemms["area"] == "All") &
+    (flemms["age_group"] == "All") &
+    (flemms["indicator"] == "FUNC_RWCC") &
+    (flemms["sex"].isin(["Male", "Female"]))
+]
+
+q2_hist = q2_hist.pivot_table(index=["geography_code", "year"], columns="sex", values="rate")
+
+gap = (q2_hist["Male"] - q2_hist["Female"]).unstack("year").reindex(columns=years)
+print("Non-null FUNC_RWCC gaps in 2013:", gap[2013].notna().sum())
+
+gap["change_2008_2024"] = gap[2024] - gap[2008]
+gap["change_2019_2024"] = gap[2024] - gap[2019]
+
+for start in [2008, 2019]:
+    abs_change = (gap[2024].abs() - gap[start].abs()).round(2)
+    gap[f"status_{start}_2024"] = np.select(
+        [abs_change.isna(), abs_change > 0, abs_change < 0],
+        ["Not available", "Widening", "Narrowing"],
+        default="Unchanged"
+    )
+
+gap = gap.reset_index()
+print(gap.to_string(index=False))
+
+# OUTPUT: q2_region_sex_gap_by_year.csv  (owner: Darylle Balbin)
+# gap_<year> = Male - Female (pp); net changes and widening/narrowing status included.
+save_table(gap.rename(columns={y: f"gap_{y}" for y in years}), "q2_region_sex_gap_by_year.csv")
+print("NIR row (only 2024 exists):")
+print(gap[gap["geography_code"] == "NIR"].to_string(index=False))
 

@@ -105,3 +105,70 @@ print(
 
 print("\n3. Sex gap (Male - Female) shape:", sex_gap.shape, "| Values (pp):")
 print(pd.DataFrame(sex_gap[:, :, 0], index=regions, columns=years).round(2))
+
+
+# Pandas Parity Verification & Assertions (np.allclose)
+def verify_numpy_against_pandas(
+    flemms: pd.DataFrame,
+    regions: list[str],
+    years: list[int],
+    sexes: list[str],
+    ranks: np.ndarray,
+    inter_wave_diff: np.ndarray,
+    sex_gap: np.ndarray,
+) -> None:
+    sub = flemms[
+        (flemms["indicator"] == "FUNC_RWCC")
+        & (flemms["age_group"] == "All")
+        & (flemms["area"] == "All")
+        & (flemms["geography_code"] != "PH")
+        & (flemms["year"].isin(years))
+        & (flemms["sex"].isin(sexes))
+    ].copy()
+
+    full_idx = pd.MultiIndex.from_product(
+        [regions, years, sexes],
+        names=["geography_code", "year", "sex"],
+    )
+    pd_series = sub.set_index(["geography_code", "year", "sex"])["rate"].reindex(full_idx)
+
+    pd_ranks_series = pd_series.groupby(level=["year", "sex"]).rank(ascending=False, method="min")
+    pd_ranks = pd_ranks_series.to_numpy(dtype=np.float64).reshape(
+        (len(regions), len(years), len(sexes))
+    )
+
+    pd_unstacked_yr = pd_series.unstack("year").reindex(
+        index=pd.MultiIndex.from_product([regions, sexes], names=["geography_code", "sex"]),
+        columns=years,
+    )
+    pd_diff_df = pd_unstacked_yr.diff(axis=1).iloc[:, 1:]  # [2008->2013, 2013->2019, 2019->2024]
+    pd_diff = (
+        pd_diff_df.to_numpy(dtype=np.float64)           # rows: (region, sex); cols: intervals
+        .reshape((len(regions), len(sexes), len(years) - 1))
+        .transpose(0, 2, 1)                             # -> (region, interval, sex)
+    )
+
+    pd_unstacked_sex = pd_series.unstack("sex").reindex(
+        index=pd.MultiIndex.from_product([regions, years], names=["geography_code", "year"]),
+        columns=sexes,
+    )
+    pd_gap = (
+        (pd_unstacked_sex["Male"] - pd_unstacked_sex["Female"])
+        .to_numpy(dtype=np.float64)
+        .reshape((len(regions), len(years), 1))
+    )
+
+    check_ranks = np.allclose(ranks, pd_ranks, equal_nan=True)
+    check_diff = np.allclose(inter_wave_diff, pd_diff, equal_nan=True)
+    check_gap = np.allclose(sex_gap, pd_gap, equal_nan=True)
+
+    print(f"Verification 1 — ranks vs. Pandas:           {check_ranks}")
+    print(f"Verification 2 — inter_wave_diff vs. Pandas: {check_diff}")
+    print(f"Verification 3 — sex_gap vs. Pandas:         {check_gap}")
+
+    assert check_ranks, "Mismatch between NumPy ranks and Pandas ranks!"
+    assert check_diff, "Mismatch between NumPy inter_wave_diff and Pandas diff!"
+    assert check_gap, "Mismatch between NumPy sex_gap and Pandas Male - Female!"
+    print("All three NumPy arrays match Pandas results identically (np.allclose(..., equal_nan=True) == True).")
+
+verify_numpy_against_pandas(flemms, regions, years, sexes, ranks, inter_wave_diff, sex_gap)

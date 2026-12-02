@@ -61,4 +61,26 @@ def test_integrity_empty_dataframe(valid_df):
     with pytest.raises(IntegrityValidationError, match="Dataset is empty"):
         validate_schema(valid_df.iloc[0:0])
 
+# DomainValidationError
+def test_domain_zero_pop_weight(valid_df):
+    valid_df.loc[1, "pop_weight"] = 0.0
+    with pytest.raises(DomainValidationError, match="non-positive pop_weight"):
+        validate_value_domains(valid_df)
 
+
+def test_domain_invalid_sex_code(valid_df):
+    valid_df.loc[0, "sex"] = 3
+    with pytest.raises(DomainValidationError, match="Invalid sex codes found"):
+        validate_value_domains(valid_df)
+
+
+@pytest.mark.parametrize("age", [0, 120])
+def test_domain_age_limits_are_valid(valid_df, age)
+    valid_df.loc[0, "age"] = age
+    validate_value_domains(valid_df)
+
+
+def test_domain_strict_literacy_2013(valid_df):
+    df_2013 = _make_valid_sample_df(2013)
+    with pytest.raises(DomainValidationError, match="Strict literacy validation failed"):
+        validate_literacy_consistency(df_2013, strict=True)

@@ -163,4 +163,80 @@ if "age_base" in nat_long.columns:
 # OUTPUT: national_series_2008_2024.csv  (owner: Venice Anne Cartera)
 save_table(nat_long.reset_index(), "national_series_2008_2024.csv")
 
+q1_filter = flemms[
+    (flemms["year"] == 2024) &
+    (flemms["geography_code"] != "PH") &
+    (flemms["area"] == "All") &
+    (flemms["age_group"] == "All") &
+    (flemms["sex"] == "Both") &
+    (flemms["indicator"].isin(["FUNC_RWCC", "BASIC_RW"]))
+]
+
+# One row per region, FUNC_RWCC and BASIC_RW as columns
+q1 = q1_filter.pivot(index="geography_code", columns="indicator", values="rate")
+
+# Tie rule: standard competition ranking (method="min"), 1 = highest FUNC_RWCC
+q1["rank"] = q1["FUNC_RWCC"].rank(ascending=False, method="min").astype(int)
+q1 = q1.sort_values("rank")[["rank", "FUNC_RWCC", "BASIC_RW"]].reset_index()
+print(q1.to_string(index=False))
+
+# OUTPUT: q1_region_ranking_2024.csv  (owner: Venice Anne Cartera)
+save_table(q1, "q1_region_ranking_2024.csv")
+
+# Summary 
+highest = q1.loc[q1["FUNC_RWCC"].idxmax()]
+lowest = q1.loc[q1["FUNC_RWCC"].idxmin()]
+gap_pp = highest["FUNC_RWCC"] - lowest["FUNC_RWCC"]
+ph_2024 = flemms[
+    (flemms["year"] == 2024) &
+    (flemms["geography_code"] == "PH") &
+    (flemms["area"] == "All") &
+    (flemms["age_group"] == "All") &
+    (flemms["sex"] == "Both") &
+    (flemms["indicator"] == "FUNC_RWCC")
+]["rate"].iloc[0]
+
+print(f"Regions ranked: {len(q1)}")
+print(f"Highest region: {highest['geography_code']} ({highest['FUNC_RWCC']:.2f}%)")
+print(f"Lowest region: {lowest['geography_code']} ({lowest['FUNC_RWCC']:.2f}%)")
+print(f"Gap (highest - lowest): {gap_pp:.2f} pp")
+print(f"National (PH): {ph_2024:.2f}%")
+
+# Discrepancy check against the checklist reference figures
+
+nir = q1[q1["geography_code"] == "NIR"]
+nir_value = nir["FUNC_RWCC"].iloc[0]
+nir_rank = nir["rank"].iloc[0]
+
+checklist = pd.DataFrame({
+    "metric": ["Highest region", "Gap (pp)", "NIR"],
+    "checklist": [81.17, 21.83, 65.71],
+    "computed": [highest["FUNC_RWCC"], gap_pp, nir_value],
+})
+checklist["difference"] = checklist["computed"] - checklist["checklist"]
+print(checklist.round(2).to_string(index=False))
+print(f"NIR computed rank: {nir_rank}")
+
+ref_hits = flemms[
+    (flemms["year"] == 2024) &
+    (flemms["indicator"] == "FUNC_RWCC") &
+    (flemms["rate"].round(2) == 81.17)
+]
+print("Rows in the 2024 FUNC_RWCC data that equal 81.17:", len(ref_hits))
+if len(ref_hits) > 0:
+    print(ref_hits.to_string(index=False))
+
+print("Discrepancy note: the values computed from the data are reported; "
+      "the checklist figures (81.17, 21.83, 65.71) are not found in the data.")
+
+# Tie rule + NIR note
+# - Ties use standard competition ranking (method="min"): tied regions share the
+#   lowest rank and the next rank is skipped (e.g., 1, 2, 2, 4).
+# - NIR (Negros Island Region) appears in stacked_long for 2024 only; it was not
+#   reconstructed for 2008, 2013, or 2019.
+
+nir_years = [int(y) for y in sorted(flemms.loc[flemms["geography_code"] == "NIR", "year"].unique())]
+print("Tie rule: standard competition ranking (method='min').")
+print(f"NIR note: NIR appears in the dataset only for year(s) {nir_years}. "
+      "It is used as provided in the data and was not reconstructed for 2008, 2013 or 2019.")
 

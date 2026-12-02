@@ -1,0 +1,292 @@
+import logging
+import time
+import numpy as np
+import pandas as pd
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("flemms_validation")
+
+
+class DataIntegrityError(Exception):
+    """Raised when input schemas, expected counts, or recomputed analytical identities fail.
+
+    The error is logged at ERROR level when created, so every raise leaves a log record.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        logger.error("DataIntegrityError: %s", message)
+
+YEARS = [2008, 2013, 2019, 2024]
+WORKBOOK_PATH = "data/FLEMMS_2008-2024_integrated.xlsx"
+COMPOSITE_KEY = ["geography_code", "area", "age_group", "sex", "indicator", "year"]
+
+# Checklist counts of regions per wave (R08 absent in 2013) vs. what the integrated file holds.
+CHECKLIST_REGION_COUNTS = {2008: 18, 2013: 17, 2019: 18, 2024: 18}
+# Regression guard on the structure of stacked_long (regional, area/age_group/sex = All/All/Both).
+# NIR exists only in 2024; R08 has no 2013 rows; FUNC_RWCC has no regional 2013 rows at all.
+EXPECTED_REGION_COUNTS = {
+    "FUNC_RWCC": {2008: 17, 2013: 0, 2019: 17, 2024: 18},
+    "BASIC_RW": {2008: 17, 2013: 16, 2019: 17, 2024: 18},
+}
+
+
+def load_integrated_data(
+    filepath: str = WORKBOOK_PATH,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    logger.info("Loading workbook from %s", filepath)
+    try:
+        flemms = pd.read_excel(filepath, sheet_name="stacked_long")
+        region_crosswalk = pd.read_excel(filepath, sheet_name="region_crosswalk")
+    except Exception as exc:
+        logger.exception("Failed to read workbook: %s", filepath)
+        raise DataIntegrityError(f"Unable to load '{filepath}': {exc}") from exc
+    return flemms, region_crosswalk
+
+
+# ------------------------------------------------------------------------------
+# Core Validation & Transformation Helpers
+def validate_rate_domain_and_keys(df: pd.DataFrame) -> None:
+    """Ensure all non-null rates lie in [0, 100] and composite keys are unique."""
+    valid_rates = df["rate"].dropna()
+    if ((valid_rates < 0) | (valid_rates > 100)).any():
+        bad = df[(df["rate"] < 0) | (df["rate"] > 100)]
+        raise DataIntegrityError(
+            f"Out-of-range rate(s) outside [0, 100] detected ({len(bad)} row(s)): "
+            f"{bad[['geography_code', 'year', 'indicator', 'rate']].to_dict(orient='records')}"
+        )
+
+    dup_mask = df.duplicated(subset=COMPOSITE_KEY, keep=False)
+    if dup_mask.any():
+        dups = df.loc[dup_mask, COMPOSITE_KEY]
+        raise DataIntegrityError(
+            f"Duplicate composite key(s) detected ({int(dup_mask.sum())} row(s)): "
+            f"{dups.drop_duplicates().to_dict(orient='records')}"
+        )
+
+
+def rank_regional_slice(df_slice: pd.DataFrame) -> pd.DataFrame:
+    """Validate and rank a single-year regional slice using standard competition ranking (method='min')."""
+    validate_rate_domain_and_keys(df_slice)
+    for col in ("year", "indicator", "sex", "area", "age_group"):
+        n_unique = df_slice[col].nunique(dropna=True)
+        if n_unique > 1:
+            raise DataIntegrityError(
+                f"rank_regional_slice expects a single-{col} slice; got {n_unique} distinct values: "
+                f"{sorted(df_slice[col].dropna().unique().tolist())}"
+            )
+    reg_only = df_slice[df_slice["geography_code"] != "PH"].copy()
+    reg_only["rank"] = (
+        reg_only["rate"].rank(ascending=False, method="min").astype("Int64")
+    )
+    return reg_only.sort_values(["rank", "geography_code"], na_position="last").reset_index(drop=True)
+
+
+# ------------------------------------------------------------------------------
+#1
+def assert_region_and_year_counts(
+    flemms: pd.DataFrame, region_crosswalk: pd.DataFrame
+) -> None:
+    logger.info("Running region (18 + PH) and year (4) count assertions...")
+
+    required_cols = {
+        "geography_code",
+        "geography_name",
+        "area",
+        "age_group",
+        "sex",
+        "indicator",
+        "year",
+        "rate",
+    }
+    missing = required_cols - set(flemms.columns)
+    if missing:
+        raise DataIntegrityError(f"stacked_long missing required columns: {sorted(missing)}")
+    if "code" not in region_crosswalk.columns:
+        raise DataIntegrityError("region_crosswalk missing required 'code' column.")
+
+    cw_codes = set(region_crosswalk["code"].dropna().unique())
+    if "PH" not in cw_codes or len(cw_codes) != 19:
+        raise DataIntegrityError(
+            f"Expected 18 regions + PH (19 codes) in region_crosswalk; got {len(cw_codes)}: {sorted(cw_codes)}"
+        )
+
+    data_geos = set(flemms["geography_code"].dropna().unique())
+    if data_geos != cw_codes:
+        raise DataIntegrityError(
+            f"Geography mismatch vs region_crosswalk. "
+            f"Missing: {sorted(cw_codes - data_geos)}; Extra: {sorted(data_geos - cw_codes)}"
+        )
+
+    n_regions = len(data_geos - {"PH"})
+    if n_regions != 18 or "PH" not in data_geos:
+        raise DataIntegrityError(f"Expected 18 regions + PH; got {n_regions} regions.")
+    logger.info("Region count assertion passed: %d regions + PH.", n_regions)
+
+    data_years = sorted(flemms["year"].dropna().unique().tolist())
+    if data_years != YEARS or len(data_years) != 4:
+        raise DataIntegrityError(f"Expected 4 survey years {YEARS}; got {data_years}")
+
+    logger.info("Year count assertion passed: %d waves %s.", len(data_years), data_years)
+
+    # Per-wave regional counts (area == All, age_group == All, sex == Both)
+    reg = flemms[
+        (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["sex"] == "Both")
+        & flemms["rate"].notna()
+    ]
+    for ind, expected in EXPECTED_REGION_COUNTS.items():
+        observed = (
+            reg[reg["indicator"] == ind].groupby("year")["geography_code"].nunique()
+            .reindex(YEARS, fill_value=0).to_dict()
+        )
+        if observed != expected:
+            raise DataIntegrityError(
+                f"Per-wave region counts for {ind} changed: expected {expected}, got {observed}"
+            )
+        differs = {y: (observed[y], CHECKLIST_REGION_COUNTS[y]) for y in YEARS
+                   if observed[y] != CHECKLIST_REGION_COUNTS[y]}
+        if differs:
+            logger.warning(
+                "%s per-wave region counts differ from the checklist (year: (data, checklist)): %s",
+                ind, differs,
+            )
+    if (flemms.loc[flemms["geography_code"] == "R08", "year"] == 2013).any():
+        raise DataIntegrityError("R08 should have no 2013 rows (Typhoon Yolanda exclusion).")
+    nir_years = sorted(flemms.loc[flemms["geography_code"] == "NIR", "year"].unique().tolist())
+    if nir_years != [2024]:
+        raise DataIntegrityError(f"NIR expected in 2024 only; found in {nir_years}")
+    logger.info("Per-wave region counts, R08 (no 2013) and NIR (2024 only) checks passed.")
+
+
+def _rate_from_counts(df: pd.DataFrame) -> pd.Series:
+    """Independent recomputation of the rate from its components: count / population * 100."""
+    return df["count"] / df["population"] * 100.0
+
+
+def check_rate_equals_count_over_population(df: pd.DataFrame, atol: float = 1e-6) -> None:
+    """Rate identity: rate == count / population * 100 wherever all three are present."""
+    d = df.dropna(subset=["rate", "count", "population"])
+    d = d[d["population"] > 0]
+    diff = (_rate_from_counts(d) - d["rate"]).abs()
+    bad = d[diff > atol]
+    if len(bad) > 0:
+        raise DataIntegrityError(
+            f"rate != count/population*100 in {len(bad)} of {len(d)} row(s): "
+            f"{bad[['geography_code', 'year', 'indicator', 'sex', 'age_group', 'rate']].head(10).to_dict(orient='records')}"
+        )
+    logger.info("Rate identity passed: rate == count/population*100 in %d row(s).", len(d))
+
+
+def check_both_between_male_female(df: pd.DataFrame, atol: float = 1e-9) -> None:
+    """Sex identity: the 'Both' rate must lie between the Male and Female rates."""
+    p = df[df["sex"].isin(["Both", "Male", "Female"])].pivot_table(
+        index=["geography_code", "area", "age_group", "indicator", "year"],
+        columns="sex", values="rate",
+    ).dropna()
+    lo = p[["Male", "Female"]].min(axis=1)
+    hi = p[["Male", "Female"]].max(axis=1)
+    bad = p[(p["Both"] < lo - atol) | (p["Both"] > hi + atol)]
+    if len(bad) > 0:
+        raise DataIntegrityError(
+            f"'Both' rate outside [min(Male, Female), max(Male, Female)] in {len(bad)} case(s): "
+            f"{bad.head(10).reset_index().to_dict(orient='records')}"
+        )
+    logger.info("Sex identity passed: Both within [Male, Female] in %d case(s).", len(p))
+
+
+def _gap_from_counts(sub: pd.DataFrame, index_cols: list[str]) -> pd.Series:
+    """Male - Female gap recomputed from count/population (independent of the stored rate)."""
+    d = sub.assign(rate_recalc=_rate_from_counts(sub))
+    w = d.pivot_table(index=index_cols, columns="sex", values="rate_recalc")
+    return w["Male"] - w["Female"]
+
+
+def _compare_gaps(stored: pd.Series, recomputed: pd.Series, label: str, atol: float = 1e-6) -> None:
+    a, b = stored.align(recomputed, join="outer")
+    both = a.notna() & b.notna()
+    if (a.notna() != b.notna()).any() or not np.allclose(a[both], b[both], atol=atol):
+        raise DataIntegrityError(f"{label} failed recomputed (count/population) Male - Female identity.")
+
+
+def verify_sex_gap_and_rate_identities(flemms: pd.DataFrame) -> None:
+    logger.info("Running recomputed sex-gap and rate-identity checks...")
+
+    validate_rate_domain_and_keys(flemms)
+    check_rate_equals_count_over_population(flemms)
+    check_both_between_male_female(flemms)
+
+    # 1. Q1 regional range identity: spread from the raw slice == top rank - bottom rank
+    #    of the independently ranked slice.
+    q1_sub = flemms[
+        (flemms["year"] == 2024)
+        & (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["sex"] == "Both")
+        & (flemms["indicator"] == "FUNC_RWCC")
+    ]
+    max_rate = float(q1_sub["rate"].max())
+    min_rate = float(q1_sub["rate"].min())
+    gap_pp = max_rate - min_rate
+    ranked = rank_regional_slice(q1_sub)
+    top = float(ranked.loc[ranked["rank"] == ranked["rank"].min(), "rate"].iloc[0])
+    bottom = float(ranked.loc[ranked["rank"] == ranked["rank"].max(), "rate"].iloc[0])
+    if not np.isclose(gap_pp, top - bottom, atol=1e-9) or gap_pp < 0:
+        raise DataIntegrityError(f"Q1 spread {gap_pp} disagrees with ranked top-bottom {top - bottom}.")
+    logger.info("Q1 rate-spread identity passed (max=%.2f, min=%.2f, gap=%.2f pp).", max_rate, min_rate, gap_pp)
+
+    # 2. Q2 National age-disaggregated sex-gap: stored-rate gap == count/population gap
+    nat_sub = flemms[
+        (flemms["year"] == 2024)
+        & (flemms["geography_code"] == "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] != "All")
+        & (flemms["sex"].isin(["Male", "Female"]))
+        & (flemms["indicator"].isin(["FUNC_RWCC", "BASIC_RW_10_64", "BASIC_RW"]))
+    ]
+    q2_nat = nat_sub.pivot_table(index=["indicator", "age_group"], columns="sex", values="rate")
+    q2_nat["sex_gap"] = q2_nat["Male"] - q2_nat["Female"]
+    _compare_gaps(q2_nat["sex_gap"], _gap_from_counts(nat_sub, ["indicator", "age_group"]),
+                  "Q2 national sex_gap")
+
+    # 3. Q2 Regional sex-gap & absolute-gap: |stored gap| == |count/population gap|
+    reg_sub = flemms[
+        (flemms["year"] == 2024)
+        & (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["indicator"] == "FUNC_RWCC")
+        & (flemms["sex"].isin(["Male", "Female"]))
+    ]
+    q2_reg = reg_sub.pivot(index="geography_code", columns="sex", values="rate")
+    q2_reg["sex_gap"] = q2_reg["Male"] - q2_reg["Female"]
+    q2_reg["abs_gap"] = q2_reg["sex_gap"].abs()
+    _compare_gaps(q2_reg["abs_gap"], _gap_from_counts(reg_sub, ["geography_code"]).abs(),
+                  "Q2 regional abs_gap")
+
+    # 4. Q2 Historical net-change identity: change in stored gap == change in count/population gap
+    hist_sub = flemms[
+        (flemms["year"].isin(YEARS))
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["indicator"] == "FUNC_RWCC")
+        & (flemms["sex"].isin(["Male", "Female"]))
+    ]
+    q2_hist = hist_sub.pivot_table(index=["geography_code", "year"], columns="sex", values="rate")
+    gap_wide = (q2_hist["Male"] - q2_hist["Female"]).unstack("year").reindex(columns=YEARS)
+    gap_wide_rc = _gap_from_counts(hist_sub, ["geography_code", "year"]).unstack("year").reindex(columns=YEARS)
+    _compare_gaps(gap_wide[2024] - gap_wide[2008], gap_wide_rc[2024] - gap_wide_rc[2008],
+                  "Q2 net change 2008->2024")
+    _compare_gaps(gap_wide[2024] - gap_wide[2019], gap_wide_rc[2024] - gap_wide_rc[2019],
+                  "Q2 net change 2019->2024")
+
+    logger.info("All Q1 and Q2 sex-gap / rate-identity checks passed.")
+
+

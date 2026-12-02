@@ -631,3 +631,90 @@ corr_basic, range_basic = analyze_rank_stability(flemms, indicator="BASIC_RW")
 print("\n=== Q3.4: BASIC_RW Descriptive Pairwise Spearman Correlations (Secondary Context) ===")
 print(corr_basic.to_string(index=False))
 
+# 5. Regional Rate Changes & Definitional/Boundary Caveats
+def analyze_regional_rate_changes(
+    flemms: pd.DataFrame,
+    region_crosswalk: pd.DataFrame,
+    indicator: str = "FUNC_RWCC",
+) -> pd.DataFrame:
+    years = [2008, 2013, 2019, 2024]
+
+    sub = flemms[
+        (flemms["year"].isin(years))
+        & (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["sex"] == "Both")
+        & (flemms["indicator"] == indicator)
+    ].copy()
+
+    geo_names = (
+        sub[["geography_code", "geography_name"]]
+        .dropna()
+        .drop_duplicates(subset=["geography_code"])
+    )
+
+    piv = sub.pivot(index="geography_code", columns="year", values="rate").reindex(
+        index=geo_names["geography_code"], columns=years
+    )
+
+    out = geo_names.merge(piv.reset_index(), on="geography_code", how="right")
+
+    out["chg_pp_2008_2013"] = out[2013] - out[2008]
+    out["chg_pp_2013_2019"] = out[2019] - out[2013]
+    out["chg_pp_2019_2024"] = out[2024] - out[2019]
+    out["chg_pp_2008_2024"] = out[2024] - out[2008]
+    out["chg_pp_2008_2019"] = out[2019] - out[2008]
+
+    # Survey intervals are uneven, so also give pp per year (total change / years between surveys)
+    for tag, n_years in [("2008_2013", 5), ("2013_2019", 6), ("2019_2024", 5),
+                         ("2008_2019", 11), ("2008_2024", 16)]:
+        out[f"pp_per_yr_{tag}"] = out[f"chg_pp_{tag}"] / n_years
+
+    out["reset_flag_2019_2024"] = (
+        "INDICATIVE: Crosses 2024 PSA definition reset (Board Resolution No. 13, s. 2024)"
+    )
+
+    # Pull verified source notes directly from region_crosswalk
+    cw_notes = (
+        region_crosswalk.dropna(subset=["note"])
+        .set_index("code")["note"]
+        .to_dict()
+    )
+
+    def get_boundary_note(code: str) -> str:
+        source_note = cw_notes.get(code)
+        if code == "ARMM":
+            return (
+                f"Source workbook note ({source_note}): ARMM (2008/2013) and BARMM (2019/2024) "
+                "share one code, but boundaries differ (specific territorial changes such as "
+                "Cotabato City/SGA addition or Sulu exclusion are not detailed in the source file)"
+            )
+        if code in {"R06", "R07", "NIR"}:
+            nir_note = cw_notes.get("NIR", "NIR did not exist before 2024")
+            return (
+                f"Boundary shift in 2024 ({nir_note}): NIR was carved out in 2024 "
+                "(2019 values counted in R06 and R07)"
+            )
+        if code == "R08":
+            if indicator == "BASIC_RW":
+                return f"Source workbook note ({source_note}): R08 is the only region missing 2013 data for BASIC_RW"
+            return (
+                f"No regional 2013 data for any region under {indicator} "
+                f"(note: source workbook also records '{source_note}' for R08 across 2013 tables)"
+            )
+        return source_note if source_note else "Consistent regional boundary"
+
+    out["boundary_note"] = out["geography_code"].map(get_boundary_note)
+    return out
+
+
+print("\nNote: survey intervals are uneven (2008->2013 = 5 yrs, 2013->2019 = 6, 2019->2024 = 5, 2008->2019 = 11, 2008->2024 = 16). "
+      "chg_pp_* columns are TOTAL changes over the interval, not annual rates; pp_per_yr_* = chg_pp_* / years.")
+rc_func = analyze_regional_rate_changes(flemms, region_crosswalk, indicator="FUNC_RWCC")
+print("\n=== Q3.5: FUNC_RWCC Regional Rate Changes (pp) with Reset & Boundary Flags ===")
+print(rc_func.to_string(index=False))
+
+rc_basic = analyze_regional_rate_changes(flemms, region_crosswalk, indicator="BASIC_RW")
+print("\n=== Q3.5: BASIC_RW Regional Rate Changes (pp) with Reset & Boundary Flags ===")
+print(rc_basic.to_string(index=False))

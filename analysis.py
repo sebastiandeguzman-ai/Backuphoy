@@ -124,3 +124,43 @@ NOTES
   2013 PUF because of Typhoon Yolanda (see README and unmatched_summary).
   The empty R08/2013 frame is expected, not a pipeline bug.
 """)
+
+NAT_IND = ["FUNC_RWCC", "FUNC_RWC", "BASIC_RW", "BASIC_RW_10_64"]
+nat = flemms[
+    (flemms["geography_code"] == "PH")
+    & (flemms["area"] == "All")
+    & (flemms["age_group"] == "All")
+    & (flemms["sex"] == "Both")
+    & (flemms["indicator"].isin(NAT_IND))
+]
+assert not nat.duplicated(["indicator", "year"]).any(), "duplicate indicator-year rows"
+
+cols = ["rate"] + (["age_base"] if "age_base" in nat.columns else [])
+grid = pd.MultiIndex.from_product([NAT_IND, YEARS], names=["indicator", "year"])
+nat_long = nat.set_index(["indicator", "year"])[cols].reindex(grid)
+
+BASIC_RW_BASE = {2008: "6+", 2013: "10+",
+                 2019: "5+", 2024: "5+"}
+
+def flag(ind, yr, rate):
+    f = []
+    if ind == "BASIC_RW":
+        f.append(f"age base {BASIC_RW_BASE[yr]}")
+    if ind == "FUNC_RWCC" and yr == 2024:
+        f.append("series reset (PSA Board Resolution No. 13)")
+    if pd.isna(rate):
+        f.append("no data")
+    return "; ".join(f)
+
+nat_long["flag"] = [flag(i, y, r) for (i, y), r in zip(nat_long.index, nat_long["rate"])]
+
+print(nat_long["rate"].unstack("indicator")[NAT_IND].round(2).to_string())
+print(nat_long["flag"].unstack("indicator")[NAT_IND].to_string())
+
+if "age_base" in nat_long.columns:
+    print(nat_long["age_base"].unstack("indicator")[NAT_IND].to_string())
+
+# OUTPUT: national_series_2008_2024.csv  (owner: Venice Anne Cartera)
+save_table(nat_long.reset_index(), "national_series_2008_2024.csv")
+
+

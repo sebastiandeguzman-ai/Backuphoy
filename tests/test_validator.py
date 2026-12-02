@@ -23,3 +23,12 @@ from src.validator import (
 def valid_df():
     """Valid 3-row sample for survey year 2024."""
     return _make_valid_sample_df(2024)
+
+# Normal case
+def test_valid_sample_passes_all_checks(valid_df):
+    validate_schema(valid_df)
+    validate_primary_keys(valid_df, 2024)
+    validate_value_domains(valid_df)
+    assert validate_nir_harmonization(valid_df) == {"Negros Occidental": 1, "Negros Oriental": 1}
+    assert validate_literacy_consistency(valid_df, strict=True) == []
+

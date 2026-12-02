@@ -436,3 +436,82 @@ print(
     "shift down one place purely due to NIR's addition without any real change."
 )
 print(rank_changes.to_string(index=False))
+
+# 3. Persistent Bottom-5 Region Identification
+def analyze_bottom5_persistence(
+    flemms: pd.DataFrame, indicator: str = "FUNC_RWCC"
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    years = [2008, 2013, 2019, 2024]
+
+    sub = flemms[
+        (flemms["year"].isin(years))
+        & (flemms["geography_code"] != "PH")
+        & (flemms["area"] == "All")
+        & (flemms["age_group"] == "All")
+        & (flemms["sex"] == "Both")
+        & (flemms["indicator"] == indicator)
+    ].copy()
+
+    sub["n_regions"] = sub.groupby("year")["rate"].transform("count")
+    sub["rank"] = sub.groupby("year")["rate"].rank(ascending=False, method="min").astype("Int64")
+    sub["bottom_pos"] = (sub["n_regions"] - sub["rank"] + 1).astype("Int64")
+    sub["is_bottom5"] = (sub["bottom_pos"] <= 5).fillna(False)
+
+    geo_names = (
+        sub[["geography_code", "geography_name"]]
+        .dropna()
+        .drop_duplicates(subset=["geography_code"])
+    )
+
+    summary = (
+        sub.groupby("geography_code", as_index=False)
+        .agg(
+            available_waves=("rate", "count"),
+            bottom5_waves=("is_bottom5", "sum"),
+            waves_in_bottom5=(
+                "year",
+                lambda s: [int(y) for y, flag in zip(s, sub.loc[s.index, "is_bottom5"]) if flag],
+            ),
+        )
+    )
+    summary = geo_names.merge(summary, on="geography_code", how="right")
+
+    summary["every_available_wave"] = (summary["available_waves"] > 0) & (
+        summary["bottom5_waves"] == summary["available_waves"]
+    )
+    summary["at_least_3_waves"] = summary["bottom5_waves"] >= 3
+
+    summary = summary.sort_values(
+        by=["bottom5_waves", "available_waves", "geography_code"],
+        ascending=[False, False, True],
+    ).reset_index(drop=True)
+
+    return sub, summary
+
+
+print("\n=== Q3.3: FUNC_RWCC Bottom-5 Persistence ===")
+print("Definition: Lowest = Bottom 5 (n_regions - rank + 1 <= 5).")
+print(
+    "Wave counts: 2008 and 2019 have n_regions = 17 (Bottom 5 = ranks 13–17), not 18, "
+    "because NIR did not exist prior to 2024 (n_regions = 18 -> ranks 14–18)."
+)
+print(
+    "Checklist discrepancy note: In the integrated dataset, R08 and R09 stay in the Bottom 5 "
+    "in every available wave (3/3: 2008, 2019, 2024), whereas ARMM is in the Bottom 5 in only 2 waves "
+    "(2019 [#17] and 2024 [#14]; it ranked #11 in 2008) and 2013 lacks regional FUNC_RWCC."
+)
+wave_func, summary_func = analyze_bottom5_persistence(flemms, indicator="FUNC_RWCC")
+print(summary_func[summary_func["bottom5_waves"] > 0].to_string(index=False))
+
+# OUTPUT: q3_persistent_lowest.csv  (owner: Rhianne Adreana Granados)
+q3_persistent_lowest = summary_func.assign(
+    waves_in_bottom5=summary_func["waves_in_bottom5"].apply(lambda w: "; ".join(str(y) for y in w)),
+    lowest_definition="Bottom 5 = n_regions - rank + 1 <= 5",
+)
+save_table(q3_persistent_lowest, "q3_persistent_lowest.csv")
+
+# Secondary context (BASIC_RW)
+wave_basic, summary_basic = analyze_bottom5_persistence(flemms, indicator="BASIC_RW")
+print("\n=== Q3.3: BASIC_RW Bottom-5 Persistence (Secondary Context) ===")
+print(summary_basic[summary_basic["bottom5_waves"] > 0].to_string(index=False))
+

@@ -417,4 +417,34 @@ def plot_small_multiples(df: pd.DataFrame, out_path=None, n_rows=3, n_cols=6):
         BREAK_NOTE, R08_NOTE + " Panels sorted by 2024 rate; shared axes; highlighted as in Fig 4.",
     ], top=0.95)
 
+def main(tables: str = "outputs/tables", figures: str = "outputs/figures") -> None:
+    t, f = Path(tables), Path(figures)
+    files = {k: t / name for k, name in [
+        ("q1", "q1_region_ranking_2024.csv"), ("q2_nat", "q2_sex_age_national_2024.csv"),
+        ("q2_gap", "q2_region_sex_gap_by_year.csv"), ("q3", "q3_rank_by_year.csv"),
+        ("nat", "national_series_2008_2024.csv"),
+    ]}
+    for p in files.values():
+        if not p.exists():
+            raise FileNotFoundError(f"Missing analysis table: {p}")
+    d = {k: pd.read_csv(p) for k, p in files.items()}
+    plot_region_ranking_2024(d["q1"], d["nat"], f / "fig1_region_ranking_2024.png")
+    plot_age_sex_2024(d["q2_nat"], f / "fig2_age_sex_2024.png")
+    plot_regional_sex_gap_2024(d["q2_gap"], f / "fig3_regional_sex_gap_2024.png")
+    plot_bump_chart(d["q3"], f / "fig4_rank_bump_chart.png")
+    plot_heatmap(d["q3"], f / "fig5_region_year_heatmap.png")
+    plot_national_trend(d["nat"], f / "fig6_national_trend_by_sex.png")
+    plot_small_multiples(d["q3"], f / "fig7_region_small_multiples.png")
+    plt.close("all")
+    print(f"Saved 7 figures (300 DPI) to {f.resolve()}")
+
+
+if __name__ == "__main__":
+    matplotlib.use("Agg")  # headless-safe when run as a script; notebooks keep their own backend
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--tables", default="outputs/tables")
+    ap.add_argument("--figures", default="outputs/figures")
+    a = ap.parse_args()
+    main(a.tables, a.figures)
+
 

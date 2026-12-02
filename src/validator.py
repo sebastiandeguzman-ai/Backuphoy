@@ -190,7 +190,7 @@ def validate_wave_dataset(
                 "check_name": check_name, "expected": str(expected), "actual": str(actual),
                 "status": status, "detail": detail,
             })
-
+    
     # Run and log all 5 modular checks
     for cat, chk, exp, fn in [
         ("Schema", "exact_22_column_parity", len(EXPECTED_COLUMNS), lambda: validate_schema(df)),
@@ -201,6 +201,7 @@ def validate_wave_dataset(
             fn()
             record(cat, chk, exp, "OK", "PASS", f"rows={len(df):,}")
         except FLEMMSValidationError as exc:
+            logger.error("FAIL | %s | %s | %s", filepath.name, chk, exc)
             record(cat, chk, exp, "violation", "FAIL", str(exc))
             raise
 
@@ -209,6 +210,7 @@ def validate_wave_dataset(
         nir_detail = "; ".join(f"{k}: {v:,}" for k, v in sorted(nir_breakdown.items()))
         record("Geography", "nir_region_18_reconstruction", "18 regions + NIR", f"{df['reg_harmonized'].nunique()} regions", "PASS", nir_detail)
     except FLEMMSValidationError as exc:
+        logger.error("FAIL | %s | nir_region_18_reconstruction | %s", filepath.name, exc)
         record("Geography", "nir_region_18_reconstruction", "18 regions + NIR", "mismatch", "FAIL", str(exc))
         raise
 
@@ -220,6 +222,7 @@ def validate_wave_dataset(
         if not warnings_found:
             record("Literacy", "func_literacy_coding_consistency", "consistent 10-64 coding", "consistent", "PASS", "No discrepancies")
     except FLEMMSValidationError as exc:
+        logger.error("FAIL | %s | func_literacy_coding_consistency | %s", filepath.name, exc)
         record("Literacy", "func_literacy_coding_consistency", "consistent 10-64 coding", "failed", "FAIL", str(exc))
         raise
 

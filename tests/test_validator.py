@@ -40,6 +40,7 @@ def test_schema_missing_column(valid_df):
         validate_schema(bad_df)
 
 
+def test_schema_wrong_column_order(valid_df):
     cols = list(valid_df.columns)
     cols[0], cols[1] = cols[1], cols[0]
     with pytest.raises(SchemaValidationError, match="OrderMatch=False"):
@@ -75,7 +76,7 @@ def test_domain_invalid_sex_code(valid_df):
 
 
 @pytest.mark.parametrize("age", [0, 120])
-def test_domain_age_limits_are_valid(valid_df, age)
+def test_domain_age_limits_are_valid(valid_df, age):
     valid_df.loc[0, "age"] = age
     validate_value_domains(valid_df)
 
@@ -122,8 +123,6 @@ def test_logs_literacy_warning(tmp_path, caplog):
 
     assert "[2013] 1 rows have func_literacy_level==2" in caplog.text
 
-
-@pytest.mark.xfail(reason="validator.py does not call logger.error() yet, so nothing is logged on failure")
 def test_logs_error_when_validation_fails(valid_df, tmp_path, caplog):
     csv_path = tmp_path / "flemms_2024_clean.csv"
     valid_df.drop(columns=["is_nir"]).to_csv(csv_path, index=False)

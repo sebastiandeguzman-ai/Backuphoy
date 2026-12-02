@@ -122,3 +122,104 @@ def _break_marker(ax) -> None:
     ax.axvline(BREAK_X, color=MUTED, ls=(0, (2, 3)), lw=1, zorder=0)
     ax.text(BREAK_X, 1.01, BREAK_LABEL, fontsize=7.5, color=MUTED,
             va="bottom", ha="center", transform=ax.get_xaxis_transform())
+
+# --- Figures 1-3 (Charlize) ------------------------------------------------ #
+def plot_region_ranking_2024(q1_df: pd.DataFrame, nat_df: pd.DataFrame | None = None,
+                             out_path=None, highlight: str = "NIR", national_rate: float | None = None):
+    """Fig 1 (Q1): 2024 FUNC_RWCC by region, sorted, NIR & PH line, gap arrow."""
+    geo = _validate(q1_df, ["rank", "FUNC_RWCC"], "q1_region_ranking_2024", need_geo=True)
+    _check_bounds(q1_df["FUNC_RWCC"], 0, 100, "q1 FUNC_RWCC")
+    data = q1_df.dropna(subset=["FUNC_RWCC"]).sort_values(["FUNC_RWCC", geo], ascending=[True, False]).reset_index(drop=True)
+    if data.empty:
+        raise ValueError("q1_region_ranking_2024: no non-null FUNC_RWCC rows.")
+
+    ph = national_rate
+    if ph is None and nat_df is not None:
+        _validate(nat_df, ["indicator", "year", "rate"], "national_series_2008_2024")
+        s = nat_df[(nat_df["indicator"] == "FUNC_RWCC") & (nat_df["year"] == 2024)]
+        if "sex" in s.columns:
+            s = s[s["sex"] == "Both"]
+        if not s["rate"].dropna().empty:
+            ph = float(s["rate"].dropna().iloc[0])
+
+    set_style()
+    fig, ax = plt.subplots(figsize=(10.5, 8.2))
+    codes, rates = data[geo].astype(str).tolist(), data["FUNC_RWCC"].to_numpy(float)
+    y = np.arange(len(data))
+    ax.barh(y, rates, height=0.72, color=[NIR_HIGHLIGHT if c == highlight else REGION_DEFAULT for c in codes],
+            edgecolor=[SEX_COLORS["Male"] if c == highlight else "none" for c in codes], lw=1.1, zorder=3)
+    if ph is not None:
+        _ref_line(ax, ph, f"National (PH): {ph:.1f}%", INK)
+
+    top_i, bot_i = len(data) - 1, 0
+    for i, (c, r) in enumerate(zip(codes, rates)):
+        ax.text(r + 0.8, i, f"{r:.1f}%", va="center", ha="left", fontsize=8.5,
+                fontweight="bold" if (c == highlight or i in (top_i, bot_i)) else "normal",
+                color=GAP_ACCENT if c == highlight else INK, zorder=5, bbox=BBOX)
+
+    top_c, top_r, bot_c, bot_r, ay = codes[top_i], rates[top_i], codes[bot_i], rates[bot_i], -0.95
+    ax.plot([bot_r, bot_r], [-0.36, ay], color=GAP_ACCENT, ls=":", lw=1.0, zorder=2)
+    ax.plot([top_r, top_r], [top_i - 0.36, ay], color=GAP_ACCENT, ls=":", lw=1.0, alpha=0.55, zorder=2)
+    ax.annotate("", xy=(top_r, ay), xytext=(bot_r, ay), arrowprops=dict(arrowstyle="<->", color=GAP_ACCENT, lw=1.5), zorder=5)
+    ax.text((bot_r + top_r) / 2, ay - 0.22, f"Top-bottom gap: {top_r - bot_r:.1f} pp ({top_c} {top_r:.1f}% vs. {bot_c} {bot_r:.1f}%)",
+            ha="center", va="top", fontsize=8.5, fontweight="bold", color=GAP_ACCENT, bbox=BBOX, zorder=6)
+
+    ax.set_yticks(y, codes)
+    for tick, c in zip(ax.get_yticklabels(), codes):
+        if c == highlight:
+            tick.set(fontweight="bold", color=GAP_ACCENT)
+    ax.set(ylim=(-2.1, len(data) - 0.25), xlim=(0, min(105, max(rates.max(), ph or 0) + 12)),
+           xlabel="2024 FUNC_RWCC rate (%)", ylabel="Region")
+    ax.grid(axis="y", alpha=0)
+    ax.set_title("2024 Regional Functional Literacy Rate (Both Sexes, Ages 10-64)", pad=24)
+
+    handles = [Patch(facecolor=REGION_DEFAULT, label="Region"),
+               Patch(facecolor=NIR_HIGHLIGHT, edgecolor=SEX_COLORS["Male"], label=f"Highlighted ({highlight})")]
+    if ph is not None:
+        handles.append(Line2D([0], [0], color=INK, lw=1.4, ls=(0, (4, 3)), label="National average (PH)"))
+    ax.legend(handles=handles, loc="upper center", ncol=len(handles), fontsize=8.5, bbox_to_anchor=(0.5, -0.08))
+    return _finish(fig, out_path, [
+        "Bars start at 0%. Ranked descending using standard competition ranking (method='min').",
+        "2024 rates reflect the revised PSA functional literacy definition (Board Resolution No. 13, s. 2024).",
+    ], pad=0.02)
+
+
+def plot_age_sex_2024(q2_nat_df: pd.DataFrame, out_path=None,
+                      indicators: tuple[str, ...] = ("FUNC_RWCC", "BASIC_RW_10_64")):
+    """Fig 2 (Q2): 2024 national FUNC_RWCC & BASIC_RW_10_64 by age group and sex."""
+    _validate(q2_nat_df, ["indicator", "age_group", "Male", "Female"], "q2_sex_age_national_2024")
+    _check_bounds(q2_nat_df[["Male", "Female"]].to_numpy(float).ravel(), 0, 100, "q2 age/sex rates")
+
+    set_style()
+    fig, axes = plt.subplots(1, len(indicators), figsize=(12.5, 5.6), sharey=True)
+    titles = {"FUNC_RWCC": "Functional Literacy (FUNC_RWCC)", "BASIC_RW_10_64": "Basic Literacy (BASIC_RW_10_64)"}
+    width, ranges = 0.38, []
+
+    for ax, ind in zip(np.atleast_1d(axes), indicators):
+        sub = q2_nat_df[q2_nat_df["indicator"] == ind].copy()
+        if sub.empty:
+            raise ValueError(f"q2_sex_age_national_2024: no rows for '{ind}'.")
+        sub = sub.assign(_s=sub["age_group"].astype(str).str.extract(r"(\d+)")[0].astype(int)).sort_values("_s")
+        ages, x = sub["age_group"].astype(str).tolist(), np.arange(len(sub))
+        ranges.append(f"{ind}: {ages[0]} to {ages[-1]}")
+        for off, sex in ((-width / 2, "Male"), (width / 2, "Female")):
+            for b in ax.bar(x + off, sub[sex].to_numpy(float), width=width, color=SEX_COLORS[sex], zorder=3):
+                if not np.isnan(b.get_height()):
+                    ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 1.2, f"{b.get_height():.1f}",
+                            ha="center", va="bottom", fontsize=7.0, rotation=90, color=INK)
+        ax.set_xticks(x, ages, rotation=25, ha="right", fontsize=8.5)
+        ax.set(xlabel="Age group")
+        ax.set_title(titles.get(ind, ind), pad=10)
+        ax.grid(axis="x", alpha=0)
+
+    np.atleast_1d(axes)[0].set(ylim=(0, 112), ylabel="2024 Literacy rate (%)")
+    fig.legend(handles=[Patch(facecolor=SEX_COLORS[s], label=s) for s in ("Male", "Female")],
+               loc="upper right", ncol=2, fontsize=9, bbox_to_anchor=(0.98, 0.965))
+    fig.suptitle("2024 National Literacy Rates by Age Group and Sex (Philippines)",
+                 fontsize=14, fontweight="bold", x=0.01, ha="left")
+    return _finish(fig, out_path, [
+        "BASIC_RW_10_64 = basic literacy rate, ages 10-64. Bars start at 0% on a shared y-axis.",
+        f"Age brackets in source table ({'; '.join(ranges)}). Age-disaggregated data is national (PH) only.",
+    ], top=0.92)
+
+

@@ -100,3 +100,36 @@ def test_nir_missing_province_name(valid_df):
 
 def test_nir_no_nir_rows_gives_empty_result(valid_df):
     assert validate_nir_harmonization(valid_df.iloc[[2]]) == {}
+
+#Logging with caplog --
+# validate_wave_dataset reads a CSV, so tests save sample to tmp_path first
+def test_logs_pass_message(valid_df, tmp_path, caplog):
+    csv_path = tmp_path / "flemms_2024_clean.csv"
+    valid_df.to_csv(csv_path, index=False)
+
+    with caplog.at_level(logging.INFO, logger="flemms_validator"):
+        validate_wave_dataset(csv_path, expected_year=2024)
+
+    assert "PASS | flemms_2024_clean.csv | rows=3" in caplog.text
+
+
+def test_logs_literacy_warning(tmp_path, caplog):
+    csv_path = tmp_path / "flemms_2013_clean.csv"
+    _make_valid_sample_df(2013).to_csv(csv_path, index=False)
+
+    with caplog.at_level(logging.WARNING, logger="flemms_validator"):
+        validate_wave_dataset(csv_path, expected_year=2013, strict=False)
+
+    assert "[2013] 1 rows have func_literacy_level==2" in caplog.text
+
+
+@pytest.mark.xfail(reason="validator.py does not call logger.error() yet, so nothing is logged on failure")
+def test_logs_error_when_validation_fails(valid_df, tmp_path, caplog):
+    csv_path = tmp_path / "flemms_2024_clean.csv"
+    valid_df.drop(columns=["is_nir"]).to_csv(csv_path, index=False)
+
+    with caplog.at_level(logging.ERROR, logger="flemms_validator"):
+        with pytest.raises(SchemaValidationError):
+            validate_wave_dataset(csv_path, expected_year=2024)
+
+    assert "Schema mismatch" in caplog.text

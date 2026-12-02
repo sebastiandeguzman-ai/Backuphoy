@@ -49,3 +49,29 @@ for ind in ROLE:
 
 audit = pd.DataFrame(audit)
 print(audit.to_string(index=False))
+
+def iqr(x):
+    return x.quantile(0.75) - x.quantile(0.25)
+
+stats = (
+    reg.dropna(subset=["rate"])
+    .groupby(["indicator", "year"])["rate"]
+    .agg(count="count", mean="mean", median="median", std="std",
+         min="min", max="max", iqr=iqr)
+)
+full_idx = pd.MultiIndex.from_product([list(ROLE), YEARS], names=["indicator", "year"])
+stats = stats.reindex(full_idx)                     
+stats["count"] = stats["count"].fillna(0).astype(int)
+stats.insert(0, "role", stats.index.get_level_values("indicator").map(ROLE))
+stats["note"] = np.where(stats["count"] == 0, "NO DATA for this indicator-year", "")
+print(stats.round(2).to_string())
+
+# OUTPUT: summary_stats_by_year.csv  (owner: Venice Anne Cartera)
+save_table(stats.reset_index(), "summary_stats_by_year.csv")
+
+prim, brg = stats.loc["FUNC_RWCC"], stats.loc["FUNC_RWC"]
+gap_years = prim.index[prim["count"] == 0]
+combined = pd.concat([prim.drop(index=gap_years), brg.loc[gap_years]]).sort_index()
+combined["series_used"] = np.where(combined.index.isin(gap_years),
+                                   "FUNC_RWC (bridge, not FUNC_RWCC)", "FUNC_RWCC")
+print(combined.round(2).to_string())

@@ -75,3 +75,35 @@ combined = pd.concat([prim.drop(index=gap_years), brg.loc[gap_years]]).sort_inde
 combined["series_used"] = np.where(combined.index.isin(gap_years),
                                    "FUNC_RWC (bridge, not FUNC_RWCC)", "FUNC_RWCC")
 print(combined.round(2).to_string())
+
+geos = sorted(flemms["geography_code"].unique())
+sexes = sorted(flemms["sex"].unique())
+ages = sorted(flemms["age_group"].unique())
+KEY = ["geography_code", "sex", "age_group", "year"]
+
+def coverage_table(df, indicator, area="All"):
+    d = df[(df["indicator"] == indicator) & (df["area"] == area)]
+    status = (
+        d.groupby(KEY)["rate"]
+        .agg(lambda x: "ok" if x.notna().any() else "NaN")   
+    )
+    full = pd.MultiIndex.from_product([geos, sexes, ages, YEARS], names=KEY)
+    status = status.reindex(full).fillna("absent")          
+    return status.unstack("year")
+
+coverage = {ind: coverage_table(flemms, ind) for ind in ROLE | {"BASIC_RW_10_64": None}}
+for ind, tbl in coverage.items():
+    print(f"\n=== Coverage: {ind} (ok / NaN / absent) ===")
+    # show only combinations that exist in at least one year (drops all-"absent" rows)
+    print(tbl[(tbl != "absent").any(axis=1)].to_string())
+
+# OUTPUT: coverage_matrix.csv  (owner: Venice Anne Cartera)
+# One row per indicator x geography x sex x age_group that exists in at least one year;
+# status_<year> is ok / NaN / absent.
+coverage_matrix = pd.concat(
+    {ind: tbl[(tbl != "absent").any(axis=1)] for ind, tbl in coverage.items()},
+    names=["indicator"],
+).reset_index()
+coverage_matrix.columns = [f"status_{c}" if isinstance(c, (int, np.integer)) else c
+                           for c in coverage_matrix.columns]
+save_table(coverage_matrix, "coverage_matrix.csv")

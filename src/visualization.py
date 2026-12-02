@@ -264,5 +264,79 @@ def plot_regional_sex_gap_2024(q2_gap_df: pd.DataFrame, out_path=None):
         f"Gap = Male minus Female rate (pp); bars anchor at 0. Widest gap: {codes[wid]} ({gaps[wid]:+.2f} pp).",
         "Negative values indicate higher Female functional literacy. Regions sorted by abs(Male - Female).",
     ])
+# --- Figures 4-7 (Sebastian, adapted for Part 1 CSV schemas) --------------- #
+def plot_bump_chart(df: pd.DataFrame, out_path=None, bottom5=("R09", "ARMM", "R08"), top=("CAR", "NCR")):
+    """Fig 4 (Q3): Regional FUNC_RWCC rank 2008-2024; Bottom-5 & leaders highlighted."""
+    geo = _validate(df, _wide("rank") + _wide("rate"), "q3_rank_by_year", need_geo=True)
+    _check_bounds(df[_wide("rate")].to_numpy(float).ravel(), 0, 100, "bump rates")
+    set_style()
 
+    hi_set, n_max = set(bottom5) | set(top), int(np.nanmax(df[_wide("rank")].to_numpy(float)))
+    fig, ax = plt.subplots(figsize=(11, 7.5))
+    for _, r in df[~df[geo].isin(hi_set)].iterrows():
+        _draw_series(ax, YEARS, r[_wide("rank")].to_numpy(float), GREY, lw=1.1, alpha=0.7, ms=3, zorder=1)
+    for _, r in df[df[geo].isin(hi_set)].iterrows():
+        code, ranks = r[geo], r[_wide("rank")].to_numpy(float)
+        c = HIGHLIGHT.get(code, INK)
+        _draw_series(ax, YEARS, ranks, c, lw=2.8, ms=7, zorder=5)
+        for yr, ha, dx in ((YEARS[0], "right", -0.4), (YEARS[-1], "left", 0.4)):
+            v = ranks[YEARS.index(yr)]
+            if not np.isnan(v):
+                ax.text(yr + dx, v, code, color=c, fontsize=10, fontweight="bold", va="center", ha=ha)
+
+    ax.set(ylim=(n_max + 0.6, 0.4), yticks=range(1, n_max + 1), xlim=(2005.5, 2026.5),
+           xticks=YEARS, xlabel="FLEMMS survey year (true numeric axis)", ylabel="Rank (1 = highest FUNC_RWCC)")
+    ax.grid(axis="x", alpha=0)
+    _break_marker(ax)
+    ax.set_title("Regional functional literacy rank, 2008-2024", pad=34)
+    handles = [Line2D([0], [0], color=INK, lw=2.5, label="Highlighted region"),
+               Line2D([0], [0], color=GREY, lw=1.5, label="Other regions"),
+               Line2D([0], [0], color=INK, lw=2.5, ls=(0, (4, 3)), label="Across definition reset")]
+    ax.legend(handles=handles, loc="upper center", fontsize=8.5, ncol=3, bbox_to_anchor=(0.5, -0.09))
+    return _finish(fig, out_path, [
+        R08_NOTE, BREAK_NOTE,
+        f"Highlighted: Bottom-5 ({', '.join(bottom5)}) and leaders ({', '.join(top)}). "
+        f"Ranks use method='min'; 2013 has {int(df['rank_2013'].notna().sum())} ranked regions.",
+    ])
+
+
+def plot_heatmap(df: pd.DataFrame, out_path=None):
+    """Fig 5 (Q3): Region x year heatmap of FUNC_RWCC; R08 2013 marked excluded."""
+    geo = _validate(df, _wide("rate"), "q3_rank_by_year", need_geo=True)
+    set_style()
+    plt.rcParams["axes.grid"] = False
+
+    data = df.sort_values("rate_2024", ascending=False, na_position="last").reset_index(drop=True)
+    mat = data[_wide("rate")].to_numpy(float)
+    _check_bounds(mat.ravel(), 0, 100, "heatmap rates")
+    cmap = plt.get_cmap("RdPu").copy()
+    cmap.set_bad("#f3e1ea")
+    vmin, vmax = np.nanmin(mat), np.nanmax(mat)
+
+    fig, ax = plt.subplots(figsize=(8, 8.5))
+    im = ax.imshow(np.ma.masked_invalid(mat), cmap=cmap, aspect="auto", vmin=vmin, vmax=vmax)
+    for i in range(mat.shape[0]):
+        for j, yr in enumerate(YEARS):
+            v = mat[i, j]
+            if np.isnan(v):
+                lbl = "excl." if (data.loc[i, geo] == "R08" and yr == 2013) else "n/a"
+                ax.text(j, i, lbl, ha="center", va="center", fontsize=8.5, color=MUTED, style="italic")
+                ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, hatch="///", edgecolor="#b08aa0", lw=0))
+            else:
+                ax.text(j, i, f"{v:.1f}", ha="center", va="center", fontsize=8.5,
+                        color="white" if (v - vmin) / (vmax - vmin) > 0.55 else INK)
+
+    ax.axvline(2.5, color="black", lw=2, ls=(0, (4, 3)))
+    ax.set_xticks(range(4), [str(y) if y != 2024 else "2024*" for y in YEARS])
+    ax.set_yticks(range(len(data)), data[geo])
+    ax.xaxis.tick_top()
+    ax.tick_params(length=0)
+    for s in ax.spines.values():
+        s.set_visible(False)
+    fig.colorbar(im, ax=ax, fraction=0.045, pad=0.03).set_label("FUNC_RWCC rate (%)")
+    ax.set_title("Functional literacy rate by region and survey year", pad=34)
+    return _finish(fig, out_path, [
+        "* 2024 follows the definition reset (PSA Board Resolution No. 13, s. 2024; dashed line).",
+        "R08 2013 excluded (Typhoon Yolanda). Regions sorted by 2024 rate.",
+    ], categorical=True)
 

@@ -48,7 +48,7 @@ print("Array dtype:", arr_3d.dtype)
 print("Axis 0 — Regions (18):", regions)
 print("Axis 1 — Years (4):   ", years)
 print("Axis 2 — Sexes (3):   ", sexes)
-print(f"Populated cells: {np.sum(~np.isnan(arr_3d))} / {arr_3d.size} (60 NaNs from 2013 all-regions & NIR pre-2024)")
+print(f"Populated cells: {np.sum(~np.isnan(arr_3d))} / {arr_3d.size} (f"{int(np.isnan(arr).sum())} NaNs from 2013 all-regions & NIR pre-2024)")
 print("\nSample slice — NCR (axis 0 = 0) across [2008, 2013, 2019, 2024] x ['Both', 'Male', 'Female']:")
 print(arr_3d[0])
 
@@ -80,6 +80,7 @@ def compute_numpy_vectorized_metrics(
     ranks[nan_mask] = np.nan
     r08_idx = regions.index("R08")
     y2013_idx = years.index(2013)
+    assert np.isnan(ranks[r08_idx, y2013_idx, :]).all(), "Expected R08 2013 ranks to be NaN"
     ranks[r08_idx, y2013_idx, :] = np.nan
 
     inter_wave_diff = np.diff(arr_3d, axis=1)

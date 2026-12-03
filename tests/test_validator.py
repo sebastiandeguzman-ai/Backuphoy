@@ -118,7 +118,7 @@ def test_logs_literacy_warning(tmp_path, caplog):
     csv_path = tmp_path / "flemms_2013_clean.csv"
     _make_valid_sample_df(2013).to_csv(csv_path, index=False)
 
-    with caplog.at_level(logging.WARNING, logger="flemms_validator"):
+    with caplog.at_level(logging.WARNING, logger="src.validator"):
         validate_wave_dataset(csv_path, expected_year=2013, strict=False)
 
     assert "[2013] 1 rows have func_literacy_level==2" in caplog.text
@@ -127,7 +127,7 @@ def test_logs_error_when_validation_fails(valid_df, tmp_path, caplog):
     csv_path = tmp_path / "flemms_2024_clean.csv"
     valid_df.drop(columns=["is_nir"]).to_csv(csv_path, index=False)
 
-    with caplog.at_level(logging.ERROR, logger="flemms_validator"):
+    with caplog.at_level(logging.ERROR, logger="src.validator"):
         with pytest.raises(SchemaValidationError):
             validate_wave_dataset(csv_path, expected_year=2024)
 

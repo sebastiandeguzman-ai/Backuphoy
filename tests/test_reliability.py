@@ -67,3 +67,51 @@ def test_edge_r08_nan_handling() -> None:
     valid_ranks = ranked.loc[ranked["geography_code"] != "R08", "rank"].tolist()
     assert valid_ranks == [1, 2, 3]
     logger.info("[PASS] test_edge_r08_nan_handling")
+
+def test_edge_single_year_slice() -> None:
+    df = _make_slice_df([
+        ("PH", 2024, "FUNC_RWCC", 70.8),
+        ("NCR", 2024, "FUNC_RWCC", 78.4),
+        ("R09", 2024, "FUNC_RWCC", 59.3),
+    ])
+    ranked = rank_regional_slice(df)
+
+    assert len(ranked) == 2
+    assert ranked["year"].unique().tolist() == [2024]
+    assert ranked["rank"].tolist() == [1, 2]
+    logger.info("[PASS] test_edge_single_year_slice")
+
+
+def test_invalid_out_of_range_rates() -> None:
+    for bad_rate in (-0.5, 100.01):
+        df_bad = _make_slice_df([
+            ("NCR", 2024, "FUNC_RWCC", 78.4),
+            ("R08", 2024, "FUNC_RWCC", bad_rate),
+        ])
+        with pytest.raises(DataIntegrityError):
+            rank_regional_slice(df_bad)
+    logger.info("[PASS] test_invalid_out_of_range_rates")
+
+
+def test_invalid_duplicate_keys() -> None:
+    df_dup = _make_slice_df([
+        ("NCR", 2024, "FUNC_RWCC", 78.4),
+        ("NCR", 2024, "FUNC_RWCC", 79.1),
+        ("R08", 2024, "FUNC_RWCC", 64.2),
+    ])
+    with pytest.raises(DataIntegrityError):
+        rank_regional_slice(df_dup)
+    logger.info("[PASS] test_invalid_duplicate_keys")
+
+
+def test_invalid_multi_year_slice() -> None:
+    df_multi = _make_slice_df([
+        ("NCR", 2008, "FUNC_RWCC", 85.0),
+        ("NCR", 2024, "FUNC_RWCC", 80.0),
+        ("R09", 2024, "FUNC_RWCC", 59.0),
+    ])
+    with pytest.raises(DataIntegrityError):
+        rank_regional_slice(df_multi)
+    logger.info("[PASS] test_invalid_multi_year_slice")
+
+    

@@ -528,7 +528,7 @@ def build_2024_clean(data_dir: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # 4. MAIN EXECUTION & SCHEMA VERIFICATION
 # ---------------------------------------------------------------------------
-def main(raw_dir: str = ".", out_dir: str = ".") -> dict[int, pd.DataFrame]:
+def main(raw_dir: str = "data/raw", out_dir: str = "data/processed") -> dict[int, pd.DataFrame]:
     raw_path = Path(raw_dir)
     out_path = Path(out_dir)
     out_path.mkdir(parents=True, exist_ok=True)

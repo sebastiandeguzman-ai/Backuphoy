@@ -243,9 +243,9 @@ def validate_wave_dataset(
     }
 
 def validate_all_waves(
-    data_dir: str = ".",
+    data_dir: str = "data/processed",
     strict: bool = False,
-    out_dir: str | None = "reports",
+    out_dir: str | None = "outputs",
 ) -> pd.DataFrame:
     """Validate all 4 clean FLEMMS CSVs and export summary + granular check CSVs."""
     base = Path(data_dir)
@@ -276,6 +276,7 @@ def validate_all_waves(
         logger.info("Saved wave validation summary CSV -> %s", summary_csv)
 
     return summary_df
+    
 def _make_valid_sample_df(year: int = 2024) -> pd.DataFrame:
     """Create a minimal valid 3-row DataFrame matching the 22-column schema."""
     return pd.DataFrame({
@@ -341,8 +342,8 @@ def run_self_tests(out_dir: str | None = "reports") -> pd.DataFrame:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Validate cleaned FLEMMS datasets and export CSV reports.")
-    parser.add_argument("--data-dir", default=".", help="Directory containing clean CSVs")
-    parser.add_argument("--out-dir", default="reports", help="Directory where validation CSVs will be written")
+    parser.add_argument("--data-dir", default="data/processed", help="Directory containing clean CSVs")
+    parser.add_argument("--out-dir", default="outputs", help="Directory where validation CSVs will be written")
     parser.add_argument("--strict", action="store_true", help="Fail on literacy coding warnings")
     parser.add_argument("--test", action="store_true", help="Run automated edge/invalid input tests")
     args = parser.parse_args()

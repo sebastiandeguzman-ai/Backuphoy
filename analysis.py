@@ -15,8 +15,9 @@ def save_table(df, filename):
     df.to_csv(path, index=False)
     print(f"[saved] {path} ({len(df)} rows)")
 
-flemms = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
-region_crosswalk = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
+def main():
+    flemms = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
+    region_crosswalk = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
 
 YEARS = [2008, 2013, 2019, 2024]
 EXPECTED_N = {2008: 18, 2013: 17, 2019: 18, 2024: 18}
@@ -718,3 +719,6 @@ print(rc_func.to_string(index=False))
 rc_basic = analyze_regional_rate_changes(flemms, region_crosswalk, indicator="BASIC_RW")
 print("\n=== Q3.5: BASIC_RW Regional Rate Changes (pp) with Reset & Boundary Flags ===")
 print(rc_basic.to_string(index=False))
+
+if __name__ == "__main__":
+    main()

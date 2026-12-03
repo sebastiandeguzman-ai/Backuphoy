@@ -1,8 +1,9 @@
 import numpy as np
 import pandas as pd
 
-flemms = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
-crosswalk = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
+def main():
+    flemms = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
+    crosswalk = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
 
 # ------------------------------------------------------------------------------
 # Numpy
@@ -173,3 +174,6 @@ def verify_numpy_against_pandas(
     print("All three NumPy arrays match Pandas results identically (np.allclose(..., equal_nan=True) == True).")
 
 verify_numpy_against_pandas(flemms, regions, years, sexes, ranks, inter_wave_diff, sex_gap)
+
+if __name__ == "__main__":
+    main()

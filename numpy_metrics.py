@@ -1,9 +1,6 @@
 import numpy as np
 import pandas as pd
 
-def main():
-    flemms = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
-    crosswalk = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
 
 # ------------------------------------------------------------------------------
 # Numpy
@@ -42,17 +39,6 @@ def build_func_rwcc_3d_array(
     return arr_3d, regions, years, sexes
 
 
-arr_3d, regions, years, sexes = build_func_rwcc_3d_array(flemms, crosswalk)
-
-print("Array shape:", arr_3d.shape)
-print("Array dtype:", arr_3d.dtype)
-print("Axis 0 — Regions (18):", regions)
-print("Axis 1 — Years (4):   ", years)
-print("Axis 2 — Sexes (3):   ", sexes)
-print(f"Populated cells: {np.sum(~np.isnan(arr_3d))} / {arr_3d.size} (f"{int(np.isnan(arr).sum())} NaNs from 2013 all-regions & NIR pre-2024)")
-print("\nSample slice — NCR (axis 0 = 0) across [2008, 2013, 2019, 2024] x ['Both', 'Male', 'Female']:")
-print(arr_3d[0])
-
 # Array Ranking, Inter-Wave Diffs & Male−Female Gap Broadcasting
 def compute_numpy_vectorized_metrics(
     arr_3d: np.ndarray, regions: list[str], years: list[int]
@@ -89,24 +75,6 @@ def compute_numpy_vectorized_metrics(
     sex_gap = arr_3d[:, :, 1:2] - arr_3d[:, :, 2:3]
 
     return ranks, inter_wave_diff, sex_gap
-
-
-ranks, inter_wave_diff, sex_gap = compute_numpy_vectorized_metrics(arr_3d, regions, years)
-
-print("1. Ranks shape:", ranks.shape, "| Both-sexes slice (axis 2 = 0):")
-print(pd.DataFrame(ranks[:, :, 0], index=regions, columns=years))
-
-print("\n2. Inter-wave diff shape:", inter_wave_diff.shape, "| Both-sexes slice (pp):")
-print(
-    pd.DataFrame(
-        inter_wave_diff[:, :, 0],
-        index=regions,
-        columns=["2008->2013", "2013->2019", "2019->2024"],
-    ).round(2)
-)
-
-print("\n3. Sex gap (Male - Female) shape:", sex_gap.shape, "| Values (pp):")
-print(pd.DataFrame(sex_gap[:, :, 0], index=regions, columns=years).round(2))
 
 
 # Pandas Parity Verification & Assertions (np.allclose)
@@ -173,7 +141,41 @@ def verify_numpy_against_pandas(
     assert check_gap, "Mismatch between NumPy sex_gap and Pandas Male - Female!"
     print("All three NumPy arrays match Pandas results identically (np.allclose(..., equal_nan=True) == True).")
 
-verify_numpy_against_pandas(flemms, regions, years, sexes, ranks, inter_wave_diff, sex_gap)
+
+def main():
+    flemms = pd.read_excel("data/processed/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
+    crosswalk = pd.read_excel("data/processed/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
+
+    arr_3d, regions, years, sexes = build_func_rwcc_3d_array(flemms, crosswalk)
+
+    print("Array shape:", arr_3d.shape)
+    print("Array dtype:", arr_3d.dtype)
+    print("Axis 0 — Regions (18):", regions)
+    print("Axis 1 — Years (4):   ", years)
+    print("Axis 2 — Sexes (3):   ", sexes)
+    print(f"Populated cells: {int(np.sum(~np.isnan(arr_3d)))} / {arr_3d.size} ({int(np.isnan(arr_3d).sum())} NaNs from 2013 all-regions & NIR pre-2024)")
+    print("\nSample slice — NCR (axis 0 = 0) across [2008, 2013, 2019, 2024] x ['Both', 'Male', 'Female']:")
+    print(arr_3d[0])
+
+    ranks, inter_wave_diff, sex_gap = compute_numpy_vectorized_metrics(arr_3d, regions, years)
+
+    print("1. Ranks shape:", ranks.shape, "| Both-sexes slice (axis 2 = 0):")
+    print(pd.DataFrame(ranks[:, :, 0], index=regions, columns=years))
+
+    print("\n2. Inter-wave diff shape:", inter_wave_diff.shape, "| Both-sexes slice (pp):")
+    print(
+        pd.DataFrame(
+            inter_wave_diff[:, :, 0],
+            index=regions,
+            columns=["2008->2013", "2013->2019", "2019->2024"],
+        ).round(2)
+    )
+
+    print("\n3. Sex gap (Male - Female) shape:", sex_gap.shape, "| Values (pp):")
+    print(pd.DataFrame(sex_gap[:, :, 0], index=regions, columns=years).round(2))
+
+    verify_numpy_against_pandas(flemms, regions, years, sexes, ranks, inter_wave_diff, sex_gap)
+
 
 if __name__ == "__main__":
     main()

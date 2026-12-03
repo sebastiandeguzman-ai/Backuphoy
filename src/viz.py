@@ -429,7 +429,7 @@ def main(tables: str | Path = DEFAULT_TABLES_DIR, figures: str | Path = DEFAULT_
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description="FLEMMS visualization suite (Figs 1-3 and Figs 4-7).")
     ap.add_argument("--tables", default=str(DEFAULT_TABLES_DIR))
     ap.add_argument("--figures", default=str(DEFAULT_FIGURES_DIR))
     a = ap.parse_args()

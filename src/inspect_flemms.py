@@ -7,26 +7,20 @@ Project: DSA4153 Final Project
 ===============================================================================
 """
 
-import numpy as np
 import pandas as pd
-
-# 1. File Paths
-file_2019 = "datasets/2019 FLEMMS.xlsx"
-file_2024 = "datasets/2024 FLEMMS.xlsx"
+import config
 
 
 def inspect_sheet_numbers(file_path, workbook_label):
     excel_file = pd.ExcelFile(file_path)
 
-    print(f"\n==================================================")
+    print(f"\n{'=' * 50}")
     print(f"      {workbook_label} WORKBOOK INSPECTION")
-    print(f"==================================================")
+    print(f"{'=' * 50}")
 
     for sheet in excel_file.sheet_names:
-        # Load raw sheet
-        df_raw = pd.read_excel(file_path, sheet_name=sheet)
+        df_raw = excel_file.parse(sheet, header=None)   # true raw grid, no repeated file reads
 
-        # Header offset: "List of Tables" starts at row 1, statistical sheets skip top 4 title rows
         header_offset = 0 if sheet == "List of Tables" else 4
         df_data = df_raw.iloc[header_offset:]
 
@@ -51,7 +45,10 @@ def inspect_sheet_numbers(file_path, workbook_label):
             f"  • Data Section  : {data_rows} rows × {data_cols} cols | Data NaNs : {data_nans} | Blank Rows: {data_blank_r} | Blank Cols: {data_blank_c}\n"
         )
 
+def main():
+    inspect_sheet_numbers(config.FLEMMS_2019_XLSX, "2019 FLEMMS")
+    inspect_sheet_numbers(config.FLEMMS_2024_XLSX, "2024 FLEMMS")
 
-# Run inspection on both workbooks
-inspect_sheet_numbers(file_2019, "2019 FLEMMS")
-inspect_sheet_numbers(file_2024, "2024 FLEMMS")
+
+if __name__ == "__main__":
+    main()

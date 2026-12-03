@@ -15,8 +15,8 @@ def save_table(df, filename):
     df.to_csv(path, index=False)
     print(f"[saved] {path} ({len(df)} rows)")
 
-flemms = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
-region_crosswalk = pd.read_excel("data/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
+flemms = pd.read_excel("data/processed/FLEMMS_2008-2024_integrated.xlsx", sheet_name="stacked_long")
+region_crosswalk = pd.read_excel("data/processed/FLEMMS_2008-2024_integrated.xlsx", sheet_name="region_crosswalk")
 
 YEARS = [2008, 2013, 2019, 2024]
 EXPECTED_N = {2008: 18, 2013: 17, 2019: 18, 2024: 18}

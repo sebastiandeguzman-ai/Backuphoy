@@ -12,11 +12,9 @@ import logging
 import numpy as np
 import pandas as pd
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-)
-logger = logging.getLogger("flemms_pipeline")
+import config
+
+logger = logging.getLogger(__name__)
 
 # Negros Island Region (RA 12000): Negros Occidental (45), Bacolod City HUC (302),
 # Negros Oriental (46), and Siquijor (61)
@@ -117,23 +115,19 @@ def harmonize_region_and_nir(reg_orig: pd.Series, prov_code: pd.Series) -> pd.Da
     Reconstruct Negros Island Region (REG_HARMONIZED = 18) and standardize
     legacy region codes (41->4, 42->17, 15->19) using vectorized NumPy masks.
     """
-    reg_arr = pd.to_numeric(reg_orig, errors="coerce").to_numpy(dtype=np.float64)
+    reg_num = pd.to_numeric(reg_orig, errors="coerce")
+    reg_arr = reg_num.to_numpy(dtype=np.float64, na_value=np.nan)
     prov_arr = pd.to_numeric(prov_code, errors="coerce").fillna(-1).to_numpy(dtype=np.int64)
 
     is_nir = np.isin(prov_arr, NIR_PROVINCE_CODES)
 
     reg_harmonized = np.select(
-        condlist=[
-            is_nir,
-            reg_arr == 41,  # Legacy CALABARZON -> 4
-            reg_arr == 42,  # Legacy MIMAROPA -> 17
-            reg_arr == 15,  # Legacy ARMM -> 19 (BARMM)
-        ],
-        choicelist=[18, 4, 17, 19],
-        default=reg_arr,
-    ).astype(np.int64)
+    condlist=[is_nir, reg_arr == 41, reg_arr == 42, reg_arr == 15],
+    choicelist=[18, 4, 17, 19],
+    default=reg_arr,
+)
 
-    reg_series = pd.Series(reg_harmonized, index=reg_orig.index)
+    reg_series = pd.Series(reg_harmonized, index=reg_orig.index).astype("Int64")
     prov_series = pd.Series(prov_arr, index=reg_orig.index).replace(-1, np.nan)
 
     return pd.DataFrame(
@@ -528,10 +522,9 @@ def build_2024_clean(data_dir: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # 4. MAIN EXECUTION & SCHEMA VERIFICATION
 # ---------------------------------------------------------------------------
-def main(raw_dir: str = ".", out_dir: str = ".") -> dict[int, pd.DataFrame]:
+def main(raw_dir: Path = config.RAW_DIR, out_dir: Path = config.CLEAN_DIR) -> dict[int, pd.DataFrame]:
     raw_path = Path(raw_dir)
     out_path = Path(out_dir)
-    out_path.mkdir(parents=True, exist_ok=True)
 
     builders = {
         2008: build_2008_clean,
@@ -556,7 +549,3 @@ def main(raw_dir: str = ".", out_dir: str = ".") -> dict[int, pd.DataFrame]:
         outputs[year] = df_clean
 
     return outputs
-
-
-if __name__ == "__main__":
-    main()

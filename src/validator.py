@@ -12,7 +12,7 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
 )
-logger = logging.getLogger("flemms_validator")
+logger = logging.getLogger(__name__)
 
 # Canonical 22-column harmonized schema shared across all 4 FLEMMS survey waves
 EXPECTED_COLUMNS: list[str] = [

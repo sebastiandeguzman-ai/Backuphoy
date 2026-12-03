@@ -108,7 +108,7 @@ def test_logs_pass_message(valid_df, tmp_path, caplog):
     csv_path = tmp_path / "flemms_2024_clean.csv"
     valid_df.to_csv(csv_path, index=False)
 
-    with caplog.at_level(logging.INFO, logger="flemms_validator"):
+    with caplog.at_level(logging.INFO, logger="src.validator"):
         validate_wave_dataset(csv_path, expected_year=2024)
 
     assert "PASS | flemms_2024_clean.csv | rows=3" in caplog.text

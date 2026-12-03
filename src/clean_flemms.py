@@ -115,17 +115,21 @@ def harmonize_region_and_nir(reg_orig: pd.Series, prov_code: pd.Series) -> pd.Da
     Reconstruct Negros Island Region (REG_HARMONIZED = 18) and standardize
     legacy region codes (41->4, 42->17, 15->19) using vectorized NumPy masks.
     """
-    reg_num = pd.to_numeric(reg_orig, errors="coerce")
-    reg_arr = reg_num.to_numpy(dtype=np.float64, na_value=np.nan)
+    reg_arr = pd.to_numeric(reg_orig, errors="coerce").to_numpy(dtype=np.float64)
     prov_arr = pd.to_numeric(prov_code, errors="coerce").fillna(-1).to_numpy(dtype=np.int64)
 
     is_nir = np.isin(prov_arr, NIR_PROVINCE_CODES)
 
     reg_harmonized = np.select(
-    condlist=[is_nir, reg_arr == 41, reg_arr == 42, reg_arr == 15],
-    choicelist=[18, 4, 17, 19],
-    default=reg_arr,
-)
+        condlist=[
+            is_nir,
+            reg_arr == 41,  # Legacy CALABARZON -> 4
+            reg_arr == 42,  # Legacy MIMAROPA -> 17
+            reg_arr == 15,  # Legacy ARMM -> 19 (BARMM)
+        ],
+        choicelist=[18, 4, 17, 19],
+        default=reg_arr,
+    )  # stays float64 so missing regions remain NaN
 
     reg_series = pd.Series(reg_harmonized, index=reg_orig.index).astype("Int64")
     prov_series = pd.Series(prov_arr, index=reg_orig.index).replace(-1, np.nan)
@@ -133,7 +137,7 @@ def harmonize_region_and_nir(reg_orig: pd.Series, prov_code: pd.Series) -> pd.Da
     return pd.DataFrame(
         {
             "reg_orig": pd.to_numeric(reg_orig, errors="coerce").astype("Int64"),
-            "reg_harmonized": reg_series.astype("Int64"),
+            "reg_harmonized": reg_series,
             "reg_name": reg_series.map(REGION_NAMES),
             "is_nir": is_nir.astype(np.int8),
             "prov_code": prov_series.astype("Int64"),
@@ -141,7 +145,6 @@ def harmonize_region_and_nir(reg_orig: pd.Series, prov_code: pd.Series) -> pd.Da
         },
         index=reg_orig.index,
     )
-
 
 def to_clean_numeric(series: pd.Series, na_codes: set | None = None) -> pd.Series:
     """Strip whitespace strings and convert specified special/refusal codes to NaN."""
@@ -522,11 +525,7 @@ def build_2024_clean(data_dir: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # 4. MAIN EXECUTION & SCHEMA VERIFICATION
 # ---------------------------------------------------------------------------
-<<<<<<< HEAD
 def main(raw_dir: Path = config.RAW_DIR, out_dir: Path = config.CLEAN_DIR) -> dict[int, pd.DataFrame]:
-=======
-def main(raw_dir: str = "data/raw", out_dir: str = "data/processed") -> dict[int, pd.DataFrame]:
->>>>>>> 64b51603ad069d7267ba646bd5ea885908f3191a
     raw_path = Path(raw_dir)
     out_path = Path(out_dir)
 
